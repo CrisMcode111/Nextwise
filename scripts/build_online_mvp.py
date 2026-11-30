@@ -5,7 +5,7 @@ import tempfile
 import build_vercel_demo as base
 
 ROOT=Path(__file__).resolve().parents[1]
-EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py'}
+EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -25,6 +25,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/github','destination':'/api/index?route=github'}]
     files.update({'vercel.json':(json.dumps(config,indent=2)+'\n').encode(),
+        'requirements.txt':b'httpx==0.28.1\n',
         'api/index.py':(ROOT/'deploy/vercel_demo/online_api.py').read_bytes(),
         'lib/online.py':(ROOT/'deploy/vercel_demo/online.py').read_bytes(),
         'lib/github_ingestion.py':(ROOT/'deploy/vercel_demo/github_ingestion.py').read_bytes(),

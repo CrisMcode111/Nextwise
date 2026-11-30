@@ -55,11 +55,12 @@ class handler(BaseHTTPRequestHandler):
         request_id=uuid.uuid4().hex
         started=time.monotonic()
         stage='input_validation'
-        def event(outcome, kind=None, status=None, duration=None):
+        def event(outcome, kind=None, status=None, duration=None, details=None):
             record={'event':'discovery','request_id':request_id,'stage':stage,'outcome':outcome,
                     'duration_ms':round((time.monotonic()-started if duration is None else duration)*1000)}
             if kind: record['kind']=kind
             if status is not None: record['http_status']=status
+            if details: record['details']=details
             print(json.dumps(record),flush=True)
         def run_stage(name, fn):
             nonlocal stage
@@ -68,13 +69,12 @@ class handler(BaseHTTPRequestHandler):
             try:
                 result=fn()
             except Exception as exc:
-                status=exc.code if isinstance(exc,HTTPError) and isinstance(exc.code,int) else None
+                status=exc.status if isinstance(exc,online.ProviderFailure) else exc.code if isinstance(exc,HTTPError) and isinstance(exc.code,int) else None
                 if status is not None: kind='provider_http_status'
                 elif isinstance(exc,(TimeoutError,socket.timeout)) or (isinstance(exc,URLError) and isinstance(exc.reason,(TimeoutError,socket.timeout))): kind='timeout'
                 elif isinstance(exc,online.ProviderFailure): kind=exc.kind
-                elif isinstance(exc,(KeyError,TypeError,AttributeError,ValueError)): kind='schema_failure'
-                else: kind='transport_failure'
-                event('failure',kind,status,time.monotonic()-begin)
+                else: kind='internal_failure'
+                event('failure',kind,status,time.monotonic()-begin,exc.details if isinstance(exc,online.ProviderFailure) else None)
                 raise
             event('success',duration=time.monotonic()-begin)
             return result

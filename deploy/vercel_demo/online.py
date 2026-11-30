@@ -5,12 +5,11 @@ import time
 import re
 import threading
 import queue
-import socket
-import http.client
+import asyncio
+import httpx
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
-from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, HTTPSHandler, build_opener
 
 MODEL = 'gpt-6.1-terra'
 MAX_BODY = 32768
@@ -21,8 +20,8 @@ OPENAI_TIMEOUT = 45
 TAVILY_TIMEOUT = 10
 
 class ProviderFailure(ValueError):
-    def __init__(self, kind):
-        self.kind=kind
+    def __init__(self, kind, *, details=None, status=None):
+        self.kind=kind; self.details=details or {}; self.status=status
         super().__init__(kind)
 
 
@@ -39,87 +38,39 @@ ITEM['properties']['classification']={'type':'string','enum':['concrete_ai_devel
 RANKED = obj({'recommendations':{'type':'array','items':ITEM}})
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs): return None
-
-
-class DeadlineHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host, *, deadline, active, **kwargs):
-        self.deadline=deadline; self.active=active
-        super().__init__(host,**kwargs)
-
-    def connect(self):
-        # Check the deadline after DNS: a slow resolver must never cause a late POST.
-        addresses=socket.getaddrinfo(self.host,self.port,0,socket.SOCK_STREAM)
-        # Prefer IPv4 on platforms without IPv6 egress; make only one connection attempt.
-        addresses.sort(key=lambda item:item[0]!=socket.AF_INET)
-        for family,kind,proto,_,address in addresses[:1]:
-            left=self.deadline-time.monotonic()
-            if left<=0: raise ProviderFailure('timeout')
-            sock=socket.socket(family,kind,proto)
-            self.active['socket']=sock
-            try:
-                sock.settimeout(left); sock.connect(address)
-                left=self.deadline-time.monotonic()
-                if left<=0: raise ProviderFailure('timeout')
-                sock.settimeout(left)
-                self.sock=self._context.wrap_socket(sock,server_hostname=self.host)
-                self.active['socket']=self.sock
-                if time.monotonic()>=self.deadline:
-                    self.sock.close(); self.sock=None
-                    raise ProviderFailure('timeout')
-                return
-            except Exception:
-                sock.close(); raise
-        raise OSError('No provider address available')
-
-
-class DeadlineHTTPSHandler(HTTPSHandler):
-    def __init__(self, deadline, active):
-        super().__init__(); self.deadline=deadline; self.active=active
-    def https_open(self, req):
-        return self.do_open(lambda host,**kwargs: DeadlineHTTPSConnection(host,deadline=self.deadline,active=self.active,**kwargs),
-                            req,context=self._context,check_hostname=self._check_hostname)
-
-
 def post_json(url, token, body, timeout):
     raw=json.dumps(body,ensure_ascii=True,separators=(',',':')).encode()
     if len(raw)>MAX_BODY: raise ProviderFailure('request_too_large')
-    req=Request(url,raw,{'Authorization':'Bearer '+token,'Content-Type':'application/json',
-                         'Accept-Encoding':'identity'},method='POST')
     if timeout<=0: raise ProviderFailure('timeout')
     deadline=time.monotonic()+timeout
     completed=queue.Queue(maxsize=1)
-    active={}
-    def transport():
-        try:
-            with build_opener(ProxyHandler({}),NoRedirect(),DeadlineHTTPSHandler(deadline,active)).open(req,timeout=timeout) as response:
+    async def request():
+        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept-Encoding':'identity'}
+        async with httpx.AsyncClient(timeout=timeout,trust_env=False,follow_redirects=False) as client:
+            if time.monotonic()>=deadline: raise ProviderFailure('timeout')
+            async with client.stream('POST',url,content=raw,headers=headers) as response:
+                if not 200<=response.status_code<300:
+                    raise ProviderFailure('provider_http_status',status=response.status_code)
                 data=bytearray()
-                while True:
-                    left=deadline-time.monotonic()
-                    if left<=0: raise ProviderFailure('timeout')
-                    # Limit a blocked read to the remaining total request budget.
-                    if response.fp is not None: response.fp.raw._sock.settimeout(left)
-                    chunk=response.read1(min(65536,MAX_RESPONSE+1-len(data)))
-                    if time.monotonic()>deadline: raise ProviderFailure('timeout')
-                    if not chunk: break
+                async for chunk in response.aiter_bytes():
                     data.extend(chunk)
                     if len(data)>MAX_RESPONSE: raise ProviderFailure('response_too_large')
-                try: value=json.loads(data)
+                try: return json.loads(data)
                 except (ValueError,UnicodeDecodeError): raise ProviderFailure('invalid_json') from None
-            completed.put((True,value))
+    async def bounded():
+        try: return await asyncio.wait_for(request(),timeout=max(0,deadline-time.monotonic()))
+        except (asyncio.TimeoutError,httpx.TimeoutException): raise ProviderFailure('timeout') from None
+        except httpx.HTTPError as exc:
+            kind=type(exc).__name__ if type(exc).__name__ in ('ConnectError','ReadError','WriteError','ProtocolError','RemoteProtocolError','NetworkError') else 'other'
+            raise ProviderFailure('transport_failure',details={'transport_error':kind}) from None
+    def transport():
+        try:
+            completed.put((True,asyncio.run(bounded())))
         except Exception as exc: completed.put((False,exc))
-    # DNS and HTTP header reads can exceed a socket's inactivity timeout; do not
-    # let either hold the handler beyond the provider's total budget.
+    # Bound the caller even if the operating system's DNS resolver remains blocked.
     threading.Thread(target=transport,daemon=True).start()
     try: ok,value=completed.get(timeout=max(0,deadline-time.monotonic()))
-    except queue.Empty:
-        sock=active.get('socket')
-        if sock is not None:
-            try: sock.shutdown(socket.SHUT_RDWR)
-            except OSError: pass
-            sock.close()
-        raise ProviderFailure('timeout') from None
+    except queue.Empty: raise ProviderFailure('timeout') from None
     if time.monotonic()>=deadline: raise ProviderFailure('timeout')
     if not ok: raise value
     return value
@@ -131,15 +82,42 @@ def openai(prompt, schema, token, timeout, transport=None):
           'input':prompt,'max_output_tokens':MAX_OUTPUT,
           'text':{'format':{'type':'json_schema','name':'nextwise','strict':True,'schema':schema}}}
     response=(transport or post_json)('https://api.openai.com/v1/responses',token,body,timeout)
-    if not isinstance(response,dict): raise ProviderFailure('schema_failure')
-    if response.get('status')!='completed': raise ProviderFailure('incomplete_response')
-    parts=[c for item in response.get('output',[]) for c in item.get('content',[])]
-    if any(c.get('type')=='refusal' for c in parts): raise ProviderFailure('refusal')
+    def typename(value):
+        if value is None: return 'null'
+        if isinstance(value,bool): return 'boolean'
+        for cls,name in ((dict,'object'),(list,'array'),(str,'string'),(int,'number'),(float,'number')):
+            if isinstance(value,cls): return name
+        return 'other'
+    detail={'response_type':typename(response)}
+    def fail(reason): raise ProviderFailure('schema_failure',details={**detail,'reason':reason})
+    if not isinstance(response,dict): fail('top_level_type')
+    status=response.get('status')
+    detail['response_status']=status if status in ('completed','incomplete','failed','cancelled','queued','in_progress') else 'other'
+    if status!='completed': raise ProviderFailure('incomplete_response',details=detail)
+    output=response.get('output')
+    if not isinstance(output,list):
+        detail['output_type']=typename(output); fail('output_type')
+    detail['output_item_types']=[x.get('type') if isinstance(x,dict) and x.get('type') in ('message','reasoning','function_call','web_search_call') else 'other' for x in output[:20]]
+    parts=[]
+    for item in output:
+        if not isinstance(item,dict): fail('output_item_type')
+        content=item.get('content',[])
+        if not isinstance(content,list):
+            detail['content_container_type']=typename(content); fail('content_container_type')
+        for part in content:
+            if not isinstance(part,dict): fail('content_item_type')
+            parts.append(part)
+    detail['content_types']=[c.get('type') if c.get('type') in ('output_text','refusal') else 'other' for c in parts[:20]]
+    if any(c.get('type')=='refusal' for c in parts): raise ProviderFailure('refusal',details=detail)
     texts=[c.get('text') for c in parts if c.get('type')=='output_text']
-    if len(texts)!=1 or not isinstance(texts[0],str): raise ProviderFailure('schema_failure')
+    detail['output_text_count']=min(len(texts),99)
+    if len(texts)!=1: fail('output_text_count')
+    if not isinstance(texts[0],str):
+        detail['output_text_type']=typename(texts[0]); fail('output_text_type')
     try: value=json.loads(texts[0])
-    except ValueError: raise ProviderFailure('schema_failure') from None
-    if not isinstance(value,dict): raise ProviderFailure('schema_failure')
+    except ValueError: fail('json_decode')
+    detail['parsed_type']=typename(value)
+    if not isinstance(value,dict): fail('parsed_type')
     return value
 
 

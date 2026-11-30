@@ -19,9 +19,11 @@ Basic searches, no automatic retries, 2,048 output tokens per model call, a
 32,768-byte provider request cap, a 130-second workflow deadline, a 45-second
 total budget for each OpenAI request and a 10-second total budget for each
 Tavily search. The Vercel function limit is 150 seconds and the browser timeout
-is 155 seconds. A daemon transport worker bounds the handler's wait even if DNS
-or response headers stall; a stalled system resolver may outlive the handler.
-Provider response reads are capped by the remaining request budget. The project
+is 155 seconds. HTTPX uses verified TLS, does not follow redirects or use proxy
+environment variables, and has no automatic retries. An async total timeout and
+a daemon transport worker bound the handler's wait; a stalled system resolver
+may outlive the handler, but cancellation prevents it dispatching a late request.
+Provider response reads are capped by the total request budget. The project
 must use Fluid Compute: Hobby's limit is 300 seconds with Fluid Compute, but
 only 60 seconds without it.
 For `gpt-6.1-terra`, OpenAI's published standard pricing is $1 per million
@@ -59,6 +61,16 @@ deployment security or suitability for live spending. Real validation remains
 subject to explicit owner approval of provider calls.
 
 ## Controlled live acceptance and release gate
+
+Before end-to-end testing, `python scripts/probe_openai_contract.py` displays
+the probe limits without making a request. Only after explicit approval, run the
+same script with `--execute-authorized` and the Preview `OPENAI_API_KEY` supplied
+through the environment. It sends one synthetic request using the application
+model, schema, transport, token cap and timeout, with no Tavily calls or retries.
+It emits only status and sanitized diagnostics. At the published standard model
+rates, a conservative allowance using the full 32,768-byte request cap as a
+token upper estimate and 2,048 output tokens is approximately $0.0431, excluding
+taxes and pricing changes; actual account pricing and billing can differ.
 
 After explicit authorization, run one discovery for AI Raw Gourmet using an
 owner-reviewed description of its current capabilities. Record the reference

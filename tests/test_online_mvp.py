@@ -144,58 +144,50 @@ class OnlineTests(unittest.TestCase):
                             search=lambda *args:self.fail('Search after deadline'),now=lambda:clock[0])
         self.assertEqual(caught.exception.kind,'timeout')
 
-    def test_transport_does_not_restore_twelve_second_ceiling_and_bounds_reads(self):
+    def test_response_shape_diagnostics_are_sanitized(self):
         online=self.api.online
-        observed=[]
-        class Response:
-            def __init__(self, slow=False):
-                self.slow=slow; self.fp=SimpleNamespace(raw=SimpleNamespace(_sock=SimpleNamespace(settimeout=lambda value:None)))
-            def __enter__(self): return self
-            def __exit__(self,*args): pass
-            def read1(self, n):
-                if self.slow: time.sleep(.15)
-                if self.fp is None: return b''
-                self.fp=None
-                return b'{}'
-        class Opener:
-            def __init__(self,slow=False): self.slow=slow
-            def open(self,request,timeout):
-                observed.append(timeout)
-                if timeout<=12 and not self.slow: raise TimeoutError('simulated 12-second incident')
-                return Response(self.slow)
-        with patch.object(online,'build_opener',return_value=Opener()):
-            self.assertEqual(online.post_json('https://api.openai.com/v1/responses','secret',{},45),{})
-        self.assertEqual(observed,[45])
-        started=time.monotonic()
-        with patch.object(online,'build_opener',return_value=Opener(True)):
-            with self.assertRaises(online.ProviderFailure) as caught:
-                online.post_json('https://api.tavily.com/search','secret',{},.03)
-        self.assertEqual(caught.exception.kind,'timeout')
-        self.assertLess(time.monotonic()-started,.12)
+        private='secret project content'
+        cases=[(private,'top_level_type'),({'status':'completed','output':None},'output_type'),
+            ({'status':'completed','output':[None]},'output_item_type'),
+            ({'status':'completed','output':[{'type':'message','content':None}]},'content_container_type'),
+            ({'status':'completed','output':[{'type':'message','content':[None]}]},'content_item_type'),
+            ({'status':'completed','output':[]},'output_text_count'),
+            ({'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':None}]}]},'output_text_type'),
+            ({'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':private}]}]},'json_decode'),
+            ({'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':'[]'}]}]},'parsed_type')]
+        for response,reason in cases:
+            with self.subTest(reason=reason),self.assertRaises(online.ProviderFailure) as caught:
+                online.openai(private,online.PLAN,private,1,transport=lambda *args:response)
+            self.assertEqual(caught.exception.details['reason'],reason)
+            self.assertNotIn(private,json.dumps(caught.exception.details))
+        value={'understanding':'Example','clarifications':[],'queries':[]}
+        response={'status':'completed','output':[{'type':'reasoning','summary':[]},
+            {'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
+        self.assertEqual(online.openai(private,online.PLAN,private,1,transport=lambda *args:response),value)
 
-    def test_late_dns_cannot_dispatch_a_provider_request(self):
-        online=self.api.online
-        address=[(online.socket.AF_INET,online.socket.SOCK_STREAM,0,'',('127.0.0.1',443))]
-        connection=online.DeadlineHTTPSConnection('api.openai.com',deadline=1,active={})
-        with patch.object(online.socket,'getaddrinfo',return_value=address), \
-             patch.object(online.time,'monotonic',return_value=2), \
-             patch.object(online.socket,'socket') as create_socket:
-            with self.assertRaises(online.ProviderFailure) as caught: connection.connect()
-        self.assertEqual(caught.exception.kind,'timeout')
-        create_socket.assert_not_called()
+    def test_shape_failure_reaches_correlated_handler_log_without_content(self):
+        private='private-marker-should-never-be-logged'
+        response={'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':private}]}]}
+        logs=io.StringIO()
+        with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':private,'TAVILY_API_KEY':private}), \
+             patch.object(self.api.online,'post_json',return_value=response),patch('sys.stdout',logs):
+            code,result=self.dispatch(data={'project':private})
+        events=[json.loads(line) for line in logs.getvalue().splitlines()]
+        self.assertEqual(code,503)
+        self.assertEqual(events[0]['details']['reason'],'json_decode')
+        self.assertEqual(events[0]['details']['content_types'],['output_text'])
+        self.assertEqual(events[0]['details']['output_text_count'],1)
+        self.assertTrue(all(e['request_id']==result['request_id'] for e in events))
+        self.assertNotIn(private,logs.getvalue())
 
-    def test_connection_uses_tls_hostname_and_single_address(self):
-        online=self.api.online
-        address=[(online.socket.AF_INET,online.socket.SOCK_STREAM,0,'',('127.0.0.1',443))]
-        raw=MagicMock(); tls=MagicMock(); context=MagicMock();context.wrap_socket.return_value=tls
-        connection=online.DeadlineHTTPSConnection('api.openai.com',deadline=time.monotonic()+5,active={},context=context)
-        with patch.object(online.socket,'getaddrinfo',return_value=address), \
-             patch.object(online.socket,'socket',return_value=raw) as create_socket:
-            connection.connect()
-        raw.connect.assert_called_once_with(('127.0.0.1',443))
-        context.wrap_socket.assert_called_once_with(raw,server_hostname='api.openai.com')
-        self.assertIs(connection.sock,tls)
-        create_socket.assert_called_once()
+    def test_local_exception_is_not_mislabeled_as_schema_failure(self):
+        logs=io.StringIO()
+        with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'test','TAVILY_API_KEY':'test'}), \
+             patch.object(self.api.online,'post_json',side_effect=AttributeError('sensitive exception')),patch('sys.stdout',logs):
+            code,_=self.dispatch()
+        self.assertEqual(code,503)
+        self.assertEqual(json.loads(logs.getvalue().splitlines()[0])['kind'],'internal_failure')
+        self.assertNotIn('sensitive exception',logs.getvalue())
 
     def test_packaged_browser_and_function_budget_alignment(self):
         online=self.api.online
