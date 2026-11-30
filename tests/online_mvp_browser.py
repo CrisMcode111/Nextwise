@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('No saved or exploring') && document.querySelector('#recommendations .decision-badge').textContent==='Active'")
             click('#recommendations','Remember')
             click('#recommendations','Explore')
-            assert browser.evaluate("document.querySelector('#recommendations details').open && document.querySelector('#recommendations details').textContent.includes('Feasibility')")
+            assert browser.evaluate("document.querySelector('#recommendations details').open && document.querySelector('#recommendations details').textContent.includes('Feasibility') && document.querySelector('#recommendations .exploration').textContent.includes('Prerequisites')")
             browser.evaluate('''document.querySelector('#recommendations .exploration textarea').value='<img src=x onerror=alert(1)> personal note';document.querySelector('#recommendations .exploration select').value='investigating';true''')
             click('#recommendations','Save notes and progress')
             before=len(calls);reload()

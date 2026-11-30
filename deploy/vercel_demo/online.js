@@ -111,6 +111,7 @@ function renderCard(r,parent,location){
     if(r.decision==='explore'){
       const exploration=add('section','',details);exploration.className='exploration';add('h3','Your investigation',exploration);
       add('p','Use the existing evidence and next action above to investigate. Notes stay in this browser.',exploration);
+      add('h4','Prerequisites',exploration);add('p','No separate prerequisites were supplied. Review feasibility and integration effort above.',exploration);
       const label=add('label','Investigation notes',exploration),note=add('textarea','',exploration);note.value=r.notes;note.maxLength=MAX_NOTES;label.append(note);
       const progressLabel=add('label','Progress',exploration),progress=add('select','',exploration);
       for(const [v,t] of [['not_started','Not started'],['investigating','Investigating'],['completed','Completed']]){const option=add('option',t,progress);option.value=v;option.selected=r.progress===v;}progressLabel.append(progress);
