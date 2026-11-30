@@ -1,53 +1,181 @@
 'use strict';
 const $=s=>document.querySelector(s), project=$('#project-text'), status=$('#status');
-const STORE='nextwise.online.project.v1';
-let choices={}, history=[];
-try { const saved=JSON.parse(localStorage.getItem(STORE)||'{}'); project.value=saved.project||''; choices=saved.choices||{}; history=Array.isArray(saved.history)?saved.history:[]; } catch (_) { status.textContent='Browser storage is unavailable.'; }
-function save(){try{localStorage.setItem(STORE,JSON.stringify({project:project.value,choices,history}));}catch(_){status.textContent='Browser storage is unavailable; changes are not saved.';}}
-function discoveryHistory(){
-  const entries=history.slice(-10).map(({innovation,source_url,decision})=>({innovation,source_url,decision}));
-  for(const [id,decision] of Object.entries(choices)){
-    const prefix=project.value.trim()+'\n';
-    if(id.startsWith(prefix)&&['remember','explore','dismiss'].includes(decision)){
-      const source_url=id.slice(prefix.length);if(source_url.length<=300&&!entries.some(x=>x.source_url===source_url))entries.push({innovation:'Previously reviewed opportunity',source_url,decision});
+const STORE='nextwise.online.workspace.v2', LEGACY='nextwise.online.project.v1';
+const MAX_PROJECTS=10, MAX_RECORDS=100, MAX_NOTES=4000, MAX_BYTES=1500000;
+const decisions=['seen','remember','explore','dismiss'];
+const fields=['innovation','project_area','improvement','relevance','feasibility','cost','effort','uncertainty','next_action','source_id','source_quote','novelty','application','comparison','classification','source_url','source_title','publication_date','date_status'];
+const clone=value=>JSON.parse(JSON.stringify(value));
+const stamp=()=>new Date().toISOString();
+function newId(){return crypto.randomUUID();}
+function freshProject(description=''){return {id:newId(),description,updatedAt:stamp(),understanding:'',clarifications:[],latest:[],records:[]};}
+function validUrl(value){try{if(typeof value!=='string'||/[\u0000-\u001f\u007f]/.test(value))return false;const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&value.length<=2048;}catch(_){return false;}}
+function cleanItem(item){
+  if(!item||typeof item!=='object'||!validUrl(item.source_url)||typeof item.innovation!=='string')return null;
+  const result={};for(const key of fields){const v=item[key];if(typeof v==='string')result[key]=key==='source_url'?v:v.slice(0,1200);else if(key==='publication_date'&&v===null)result[key]=null;}
+  return result;
+}
+function cleanRecord(r){
+  if(!r||typeof r!=='object'||!validUrl(r.id))return null;
+  const item=cleanItem(r.item);
+  return {id:r.id,item,innovation:typeof r.innovation==='string'?r.innovation.slice(0,300):(item?.innovation||'Previously reviewed opportunity').slice(0,300),
+    decision:decisions.includes(r.decision)?r.decision:'seen',remembered:r.remembered===true,
+    previousDecision:decisions.includes(r.previousDecision)&&r.previousDecision!=='dismiss'?r.previousDecision:'seen',
+    notes:typeof r.notes==='string'?r.notes.slice(0,MAX_NOTES):'',progress:['not_started','investigating','completed'].includes(r.progress)?r.progress:'not_started',
+    updatedAt:typeof r.updatedAt==='string'?r.updatedAt.slice(0,40):''};
+}
+function cleanState(raw){
+  if(!raw||raw.version!==2||!Array.isArray(raw.projects)||raw.projects.length>MAX_PROJECTS||!raw.projects.length)throw Error('Invalid workspace');
+  const ids=new Set();
+  const projects=raw.projects.map(p=>{
+    if(!p||typeof p.id!=='string'||p.id.length>100||ids.has(p.id)||typeof p.description!=='string'||p.description.length>12000||!Array.isArray(p.records)||p.records.length>MAX_RECORDS)throw Error('Invalid project');
+    ids.add(p.id);const seen=new Set(),records=[];
+    for(const r of p.records){const clean=cleanRecord(r);if(!clean)throw Error('Invalid opportunity');if(!seen.has(clean.id)){records.push(clean);seen.add(clean.id);}}
+    return {id:p.id,description:p.description,updatedAt:typeof p.updatedAt==='string'?p.updatedAt.slice(0,40):'',
+      understanding:typeof p.understanding==='string'?p.understanding.slice(0,3000):'',
+      clarifications:Array.isArray(p.clarifications)?p.clarifications.filter(x=>typeof x==='string').slice(0,2).map(x=>x.slice(0,300)):[],
+      latest:Array.isArray(p.latest)?p.latest.filter(x=>typeof x==='string'&&seen.has(x)).slice(0,3):[],records};
+  });
+  return {version:2,current:ids.has(raw.current)?raw.current:projects[0].id,projects,
+    unassigned:Array.isArray(raw.unassigned)?raw.unassigned.map(cleanRecord).filter(Boolean).slice(-100):[]};
+}
+function migrate(old){
+  const description=typeof old?.project==='string'?old.project.slice(0,12000):'';
+  const first=freshProject(description), state={version:2,current:first.id,projects:[first],unassigned:[]};
+  const byDescription=new Map([[description.trim(),first]]);
+  if(old?.choices&&typeof old.choices==='object'&&!Array.isArray(old.choices))for(const [key,decision] of Object.entries(old.choices)){
+    const at=key.lastIndexOf('\n');if(at<0||!decisions.includes(decision)||!validUrl(key.slice(at+1)))continue;
+    const text=key.slice(0,at).trim();if(text.length>12000)continue;
+    let p=byDescription.get(text);if(!p&&state.projects.length<MAX_PROJECTS){p=freshProject(text);state.projects.push(p);byDescription.set(text,p);}
+    if(!p||p.records.length>=MAX_RECORDS)continue;
+    const id=key.slice(at+1);if(!p.records.some(r=>r.id===id))p.records.push(cleanRecord({id,decision,remembered:decision==='remember'}));
+  }
+  if(Array.isArray(old?.history))for(const h of old.history.slice(-100)){
+    if(!h||!validUrl(h.source_url)||!decisions.includes(h.decision))continue;
+    // v1 history was global, so its project cannot be established safely.
+    if(!state.unassigned.some(r=>r.id===h.source_url))state.unassigned.push(cleanRecord({id:h.source_url,innovation:h.innovation,decision:h.decision}));
+  }
+  return state;
+}
+let state,storageAvailable=true, busy=false, ingesting=false;
+try{
+  const stored=localStorage.getItem(STORE);
+  if(stored)state=cleanState(JSON.parse(stored));
+  else {const legacy=localStorage.getItem(LEGACY);state=legacy?migrate(JSON.parse(legacy)):{version:2,current:null,projects:[freshProject()],unassigned:[]};if(!state.current)state.current=state.projects[0].id;try{localStorage.setItem(STORE,JSON.stringify(state));}catch(_){storageAvailable=false;status.textContent='Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.';}}
+}catch(_){state={version:2,current:null,projects:[freshProject()],unassigned:[]};state.current=state.projects[0].id;storageAvailable=false;status.textContent='Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.';}
+function current(){return state.projects.find(p=>p.id===state.current);}
+function commit(change){
+  if(!storageAvailable){status.textContent='Browser storage is unavailable. This change was not saved.';return false;}
+  try{const next=clone(state);change(next);const raw=JSON.stringify(next);if(raw.length>MAX_BYTES)throw Error('Workspace limit');localStorage.setItem(STORE,raw);state=next;return true;}
+  catch(_){status.textContent='Browser storage is full or unavailable. This change was not saved; your existing workspace is unchanged.';return false;}
+}
+function add(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
+function button(label,parent,action){const b=add('button',label,parent);b.type='button';b.className='button quiet';b.onclick=action;return b;}
+function projectFor(s){return s.projects.find(p=>p.id===s.current);}
+function findRecord(s,id){return projectFor(s).records.find(r=>r.id===id);}
+function discoveryHistory(p=current()){
+  return p.records.filter(r=>r.id.length<=300&&r.innovation.length<=300&&decisions.includes(r.decision)).slice(-10)
+    .map(r=>({innovation:r.innovation,source_url:r.id,decision:r.decision}));
+}
+function updateDescription(value){
+  const next=value.slice(0,12000);if(next===current().description)return true;
+  return commit(s=>{const p=projectFor(s);p.description=next;p.updatedAt=stamp();});
+}
+function setProjectText(value){project.value=value.slice(0,12000);const saved=updateDescription(project.value);refreshProjects();return saved;}
+function refreshProjects(){
+  const select=$('#project-select');select.replaceChildren();
+  for(const p of state.projects){const o=add('option',p.description.trim().replace(/\s+/g,' ').slice(0,55)||'Untitled project',select);o.value=p.id;o.selected=p.id===state.current;}
+  select.disabled=busy||ingesting;$('#new-project').disabled=busy||ingesting;
+}
+function mutateRecord(id,action,message,location){
+  if(commit(s=>{const r=findRecord(s,id);if(!r)throw Error('Missing opportunity');action(r);r.updatedAt=stamp();})){
+    render();const dismissed=current().records.find(r=>r.id===id)?.decision==='dismiss';
+    if(dismissed){const history=$('#workspace-content .dismissed-history');if(history)history.open=true;}
+    const scope=dismissed||location==='workspace'?$('#workspace-content'):$('#recommendations');
+    const node=Array.from(scope.querySelectorAll('[data-opportunity-id]')).find(e=>e.dataset.opportunityId===id);
+    if(node){const note=node.querySelector('.decision-feedback');if(note)note.textContent=message;node.tabIndex=-1;node.focus();}status.textContent=message;
+  }
+}
+function safeLink(parent,url,title){if(!validUrl(url))return;const link=add('a',title||'Source',parent);link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+function renderCard(r,parent,location){
+  const card=add('article','',parent);card.className='card recommendation';card.dataset.opportunityId=r.id;
+  const item=r.item;
+  add('h2',item?.innovation||r.innovation,card);
+  const badge=add('p',r.decision==='dismiss'?'Dismissed':r.decision==='explore'?(r.remembered?'Remembered · Exploring':'Exploring'):r.remembered?'Remembered':'Active',card);badge.className='decision-badge';
+  if(!item){add('p','An earlier decision was preserved, but the original recommendation and evidence are not available.',card);safeLink(card,r.id,'Original source');}
+  else {
+    for(const [label,key] of [['What is new','novelty'],['Project area','project_area'],['Potential improvement','improvement'],['Next action','next_action']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
+    const details=add('details','',card);details.className='lens-details';if(r.decision==='explore')details.open=true;add('summary','Analysis & evidence',details);
+    for(const [label,key] of [['Why it matters','relevance'],['How to apply','application'],['Why this opportunity','comparison'],['Feasibility','feasibility'],['Cost','cost'],['Integration effort','effort'],['Uncertainty','uncertainty']])if(item[key]){add('h3',label,details);add('p',item[key],details);}
+    add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':'Publication date: not verified.',details);
+    if(item.source_quote)add('blockquote',item.source_quote,details);safeLink(details,r.id,item.source_title||'Source');
+    if(r.decision==='explore'){
+      const exploration=add('section','',details);exploration.className='exploration';add('h3','Your investigation',exploration);
+      add('p','Use the existing evidence and next action above to investigate. Notes stay in this browser.',exploration);
+      const label=add('label','Investigation notes',exploration),note=add('textarea','',exploration);note.value=r.notes;note.maxLength=MAX_NOTES;label.append(note);
+      const progressLabel=add('label','Progress',exploration),progress=add('select','',exploration);
+      for(const [v,t] of [['not_started','Not started'],['investigating','Investigating'],['completed','Completed']]){const option=add('option',t,progress);option.value=v;option.selected=r.progress===v;}progressLabel.append(progress);
+      button('Save notes and progress',exploration,()=>{const text=note.value,level=progress.value;mutateRecord(r.id,x=>{x.notes=text.slice(0,MAX_NOTES);x.progress=level;},'Investigation notes saved.',location);});
     }
   }
-  return entries.slice(-10);
+  const actions=add('div','',card);actions.className='lens-actions';
+  if(r.decision==='dismiss')button('Undo dismissal',actions,()=>mutateRecord(r.id,x=>{x.decision=x.previousDecision;if(!current().latest.includes(x.id))x.remembered=true;},'Dismissal undone.',location));
+  else {
+    const remember=button(r.remembered?'Remembered':'Remember',actions,()=>mutateRecord(r.id,x=>{x.remembered=true;if(x.decision!=='explore')x.decision='remember';},'Remembered in this browser.',location));remember.setAttribute('aria-pressed',String(r.remembered));
+    if(item){const explore=button('Explore',actions,()=>mutateRecord(r.id,x=>{x.decision='explore';},'Exploration opened.',location));explore.setAttribute('aria-pressed',String(r.decision==='explore'));}
+    button('Dismiss',actions,()=>mutateRecord(r.id,x=>{x.previousDecision=x.decision;x.decision='dismiss';},'Dismissed. You can undo this in Dismissed opportunities.',location));
+    if(location==='workspace'&&r.remembered)button('Remove from saved',actions,()=>mutateRecord(r.id,x=>{x.remembered=false;if(x.decision==='remember')x.decision='seen';},'Removed from saved opportunities.',location));
+  }
+  const feedback=add('p','',card);feedback.className='decision-feedback';feedback.setAttribute('role','status');
+  return card;
 }
-project.addEventListener('input',save);
-function add(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
-$('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{project.value=await readProjectFile(file);save();status.textContent='Review the extracted text before discovery.';}catch(error){status.textContent=error.message;}finally{e.target.value='';}};
-$('#read-github').onclick=async()=>{const button=$('#read-github');button.disabled=true;status.textContent='Reading public repository…';try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);project.value=data.text;save();status.textContent=data.notice;}catch(error){status.textContent=error.message||'Repository could not be read.';}finally{button.disabled=false;}};
+function render(){
+  refreshProjects();const p=current(),under=$('#understanding'),recommendations=$('#recommendations'),workspace=$('#workspace-content');
+  under.replaceChildren();recommendations.replaceChildren();workspace.replaceChildren();$('#clarifications').replaceChildren();
+  if(p.understanding){add('h2','Project understanding',under);add('p',p.understanding,under);}
+  for(const q of p.clarifications)add('p',q,$('#clarifications'));
+  const active=p.latest.map(id=>p.records.find(r=>r.id===id)).filter(r=>r&&r.decision!=='dismiss');
+  if(!p.latest.length)add('p','Your latest discovery results will appear here.',recommendations).className='meta';
+  else if(!active.length)add('p','No active opportunities in the latest discovery.',recommendations).className='meta';
+  for(const r of active)renderCard(r,recommendations,'active');
+  const saved=p.records.filter(r=>r.decision!=='dismiss'&&(r.remembered||r.decision==='explore'));
+  add('h3','Saved & exploring ('+saved.length+')',workspace);
+  add('p','Remembered: '+saved.filter(r=>r.remembered).length+' · Exploring: '+saved.filter(r=>r.decision==='explore').length,workspace).className='meta';
+  if(!saved.length)add('p','No saved or exploring opportunities yet.',workspace).className='meta';
+  for(const r of saved)renderCard(r,workspace,'workspace');
+  const dismissed=p.records.filter(r=>r.decision==='dismiss');
+  const history=add('details','',workspace);history.className='dismissed-history';add('summary','Dismissed opportunities ('+dismissed.length+')',history);
+  if(!dismissed.length)add('p','No dismissed opportunities.',history).className='meta';
+  for(const r of dismissed)renderCard(r,history,'history');
+  if(state.unassigned.length){const old=add('details','',workspace);add('summary','Earlier unassigned history ('+state.unassigned.length+')',old);add('p','These older decisions could not be reliably associated with a project. Their original details are unavailable.',old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,'Source');}}
+}
+project.addEventListener('input',()=>{if(updateDescription(project.value))refreshProjects();});
+$('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){project.value=current().description;status.textContent='Project changed.';render();}else refreshProjects();};
+$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){project.value='';status.textContent='New project created.';render();project.focus();}};
+$('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file||busy||ingesting)return;ingesting=true;$('#discover').disabled=true;refreshProjects();try{if(setProjectText(await readProjectFile(file)))status.textContent='Review the extracted text before discovery.';}catch(error){status.textContent=error.message;}finally{e.target.value='';ingesting=false;$('#discover').disabled=false;refreshProjects();}};
+$('#read-github').onclick=async()=>{if(busy||ingesting)return;ingesting=true;const b=$('#read-github');b.disabled=true;$('#discover').disabled=true;refreshProjects();status.textContent='Reading public repository…';try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);if(setProjectText(data.text))status.textContent=data.notice;}catch(error){status.textContent=error.message||'Repository could not be read.';}finally{ingesting=false;b.disabled=false;$('#discover').disabled=false;refreshProjects();}};
 $('#discover').onclick=async()=>{
-  if(project.value.trim().length<20){status.textContent='Describe your project in at least 20 characters.';return;}
-  const button=$('#discover');button.disabled=true;status.textContent='Understanding your project and researching public sources…';
-  $('#recommendations').replaceChildren();$('#understanding').replaceChildren();$('#clarifications').replaceChildren();
+  if(busy||ingesting)return;if(project.value.trim().length<20){status.textContent='Describe your project in at least 20 characters.';return;}
+  if(!storageAvailable){status.textContent='Browser storage is unavailable. Discovery was not started.';return;}
+  if(!updateDescription(project.value))return;
+  const projectId=current().id, description=project.value, history=discoveryHistory(), b=$('#discover');
+  busy=true;b.disabled=true;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Understanding your project and researching public sources…';
   try{
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);
-    let response;
-    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:project.value,history:discoveryHistory()}),signal:controller.signal});}finally{clearTimeout(timer);}
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
+    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history}),signal:controller.signal});}finally{clearTimeout(timer);}
     const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));
-    add('h2','Project understanding',$('#understanding'));add('p',result.understanding,$('#understanding'));
-    if(result.clarifications.length){add('p','Please add answers to your project description and discover again.',$('#clarifications'));for(const q of result.clarifications)add('p',q,$('#clarifications'));}
-    for(const item of result.recommendations){
-      const card=add('article','',$('#recommendations'));card.className='card recommendation';
-      add('h2',item.innovation,card);
-      for(const [label,key] of [['What is new','novelty'],['Project area','project_area'],['Potential improvement','improvement'],['Next action','next_action']]){if(item[key]){add('h3',label,card);add('p',item[key],card);}}
-      const details=add('details','',card);details.className='lens-details';add('summary','Analysis & evidence',details);
-      for(const [label,key] of [['Why it matters','relevance'],['How to apply','application'],['Why this opportunity','comparison'],['Feasibility','feasibility'],['Cost','cost'],['Integration effort','effort'],['Uncertainty','uncertainty']]){if(item[key]){add('h3',label,details);add('p',item[key],details);}}
-      add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':'Publication date: not verified.',details);add('blockquote',item.source_quote,details);
-      const link=add('a',item.source_title||'Source',details);link.href=item.source_url;link.target='_blank';link.rel='noopener noreferrer';
-      const id=project.value.trim()+'\n'+item.source_url;
-      let previous=history.find(x=>x.source_url===item.source_url);
-      if(!previous){previous={innovation:item.innovation.slice(0,300),source_url:item.source_url.slice(0,300),decision:choices[id]||'seen'};history.push(previous);history=history.slice(-10);save();}
-      const actions=add('div','',card);actions.className='lens-actions';
-      for(const [label,value] of [['Remember','remember'],['Explore','explore'],['Dismiss','dismiss']]){const b=add('button',label,actions);b.type='button';b.className='button quiet';b.onclick=()=>{choices[id]=value;previous.decision=value;save();if(value==='dismiss')card.hidden=true;else status.textContent='Choice saved in this browser.';};}
-      if(choices[id]==='dismiss')card.hidden=true;
-    }
-    status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':result.recommendations.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
-  }catch(error){status.textContent=error.message||'Discovery failed; no recommendations were substituted.';}
-  finally{button.disabled=false;}
+    if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error('Discovery returned an invalid result.');
+    const items=result.recommendations.map(cleanItem);if(items.some(x=>!x))throw Error('Discovery returned an invalid opportunity.');
+    if(!commit(s=>{const p=s.projects.find(x=>x.id===projectId);if(!p)throw Error('Missing project');
+      const additions=items.filter(x=>!p.records.some(r=>r.id===x.source_url));
+      while(p.records.length+additions.length>MAX_RECORDS){const index=p.records.findIndex(r=>r.decision==='seen'&&!r.remembered&&!r.notes&&!items.some(item=>item.source_url===r.id));if(index<0)throw Error('Workspace limit');p.records.splice(index,1);}
+      for(const item of items){let r=p.records.find(x=>x.id===item.source_url);if(!r){r=cleanRecord({id:item.source_url,item,innovation:item.innovation,decision:'seen'});p.records.push(r);}else{r.item=item;r.innovation=item.innovation.slice(0,300);}r.updatedAt=stamp();}
+      p.clarifications=result.clarifications.filter(x=>typeof x==='string').slice(0,2).map(x=>x.slice(0,300));
+      if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);}p.updatedAt=stamp();}))return;
+    render();status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':items.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
+  }catch(error){status.textContent=error.message||'Discovery failed; the previous workspace is unchanged.';}
+  finally{busy=false;b.disabled=false;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;refreshProjects();}
 };
+project.value=current().description;render();
 
 // Ambient sculpture: no project data, requests, or application-state dependencies.
 (() => {

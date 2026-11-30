@@ -54,6 +54,32 @@ Model outputs and suitability are hypotheses,
 not independently validated benefits. No recommendation is substituted when
 providers fail or when no source quotation passes validation.
 
+The browser workspace uses `nextwise.online.workspace.v2`: up to ten explicitly
+selected projects, each with its description, latest understanding and results,
+and up to 100 source-keyed opportunities with complete available evidence,
+decisions, notes, progress and update timestamps. Notes are limited to 4,000
+characters and the serialized workspace to 1.5 million characters. Browser quota
+can be lower; a failed write leaves the prior saved state intact and is reported.
+When a project reaches its opportunity limit, old unmarked, unnoted items may
+be removed to make room; remembered, explored and dismissed items are retained.
+Descriptions can be edited within a project; use New project for another project.
+The access code is never stored. Workspace data is local to one browser and
+origin, not synchronized across deployment URLs or devices.
+
+On first use, v1 project-specific choices migrate into their respective projects.
+The old global history did not identify its project, so those entries are shown
+as unassigned history and are not sent as another project's context. Old entries
+without full recommendations are labeled as such. The v1 key is left intact;
+malformed or unavailable storage is reported without overwriting existing data.
+Only a project's latest ten eligible compact records are sent to discovery.
+
+For non-billable verification on a protected Preview, authenticate to Vercel,
+open the page and check the branding, animation, project editor, empty workspace,
+local-storage notice and responsive layout. Review existing user-saved content
+only if it is already present on that origin. Do not submit discovery or add
+synthetic recommendations to the deployed application. The local packaged Chrome
+test exercises the complete lifecycle with isolated simulated providers.
+
 Arbitrary website ingestion is not exposed: the earlier ingestion helper
 still needs an independently bounded DNS resolver and security review. The
 offline fixture tests do not establish model quality, provider compatibility,
