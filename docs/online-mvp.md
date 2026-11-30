@@ -53,6 +53,27 @@ offline fixture tests do not establish model quality, provider compatibility,
 deployment security or suitability for live spending. Real validation remains
 subject to explicit owner approval of provider calls.
 
+## Controlled live acceptance and release gate
+
+After explicit authorization, run one discovery for AI Raw Gourmet using an
+owner-reviewed description of its current capabilities. Record the reference
+ID if it fails; inspect only the structured stage, category, duration and HTTP
+status in logs. Do not repeat automatically. For every returned opportunity,
+verify a named AI development, incremental value over existing capabilities,
+the difference between publication date and innovation date, traceable source
+evidence, the technical application, realistic feasibility, cost and effort,
+and a concrete next action. Reject generic advice or unsupported claims. Zero
+supported recommendations is a valid outcome, not a reason to weaken checks.
+
+Before releasing whatnext-lens.vercel.app, confirm provider model access and
+production-scoped environment variables, access protection, platform rate
+limits and provider spending safeguards with the owner. Stage a production
+deployment without assigning the domain, validate that exact build and obtain
+explicit release authorization before promotion. Record the current production
+deployment and verify the rollback procedure and protection settings; a
+rollback can disable automatic production domain assignment until promotion.
+Never use a preview test as proof of production environment compatibility.
+
 For a separate comparison bundle, run `python -c "import sys; sys.path.insert(0,
 'scripts'); import build_online_mvp; build_online_mvp.build('.nextwise-online-improved')"`.
 This does not update the existing preview. Compare against saved prior results;

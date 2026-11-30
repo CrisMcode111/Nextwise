@@ -5,6 +5,10 @@ import os
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 import sys
+import time
+import uuid
+import socket
+from urllib.error import HTTPError, URLError
 from datetime import date,timedelta
 from urllib.parse import urlsplit,parse_qs
 
@@ -48,12 +52,40 @@ class handler(BaseHTTPRequestHandler):
         openai_key=os.environ.get('OPENAI_API_KEY',''); tavily_key=os.environ.get('TAVILY_API_KEY','')
         if not openai_key or not tavily_key:
             self.respond(503,{'message':'Online discovery has not been configured by the owner.'}); return
+        request_id=uuid.uuid4().hex
+        started=time.monotonic()
+        stage='input_validation'
+        def event(outcome, kind=None, status=None, duration=None):
+            record={'event':'discovery','request_id':request_id,'stage':stage,'outcome':outcome,
+                    'duration_ms':round((time.monotonic()-started if duration is None else duration)*1000)}
+            if kind: record['kind']=kind
+            if status is not None: record['http_status']=status
+            print(json.dumps(record),flush=True)
+        def run_stage(name, fn):
+            nonlocal stage
+            stage=name
+            begin=time.monotonic()
+            try:
+                result=fn()
+            except Exception as exc:
+                status=exc.code if isinstance(exc,HTTPError) and isinstance(exc.code,int) else None
+                if status is not None: kind='provider_http_status'
+                elif isinstance(exc,(TimeoutError,socket.timeout)) or (isinstance(exc,URLError) and isinstance(exc.reason,(TimeoutError,socket.timeout))): kind='timeout'
+                elif isinstance(exc,online.ProviderFailure): kind=exc.kind
+                elif isinstance(exc,(KeyError,TypeError,AttributeError,ValueError)): kind='schema_failure'
+                else: kind='transport_failure'
+                event('failure',kind,status,time.monotonic()-begin)
+                raise
+            event('success',duration=time.monotonic()-begin)
+            return result
         try:
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=20000 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
             data=json.loads(self.rfile.read(length).decode('utf-8'))
             if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history'}: raise ValueError()
-            def model(prompt,schema,timeout): return online.openai(prompt,schema,openai_key,timeout)
+            def model(prompt,schema,timeout):
+                return run_stage('project_understanding' if schema is online.PLAN else 'recommendation_assessment',
+                    lambda:online.openai(prompt,schema,openai_key,timeout))
             search_count=0
             def search(query,timeout):
                 nonlocal search_count
@@ -62,8 +94,12 @@ class handler(BaseHTTPRequestHandler):
                          'include_answer':False,'include_raw_content':False,'include_published_date':True}
                 # Reserve one query for established but material technologies.
                 if search_count<=2: options['start_date']=(date.today()-timedelta(days=90)).isoformat()
-                return online.post_json('https://api.tavily.com/search',tavily_key,
-                    options,timeout)
-            self.respond(200,online.discover(data['project'],history=data.get('history'),model=model,search=search))
-        except Exception:
-            self.respond(503,{'message':'Discovery could not complete. No recommendations were substituted; try again only when ready.'})
+                return run_stage('tavily_search_'+str(search_count),lambda:online.post_json('https://api.tavily.com/search',tavily_key,
+                    options,timeout))
+            result=online.discover(data['project'],history=data.get('history'),model=model,search=search)
+            stage='workflow';event('success')
+            self.respond(200,result)
+        except Exception as exc:
+            kind=exc.kind if isinstance(exc,online.ProviderFailure) else 'validation_failure' if isinstance(exc,(ValueError,TypeError,KeyError,AttributeError)) else 'provider_failure'
+            event('failure',kind)
+            self.respond(400 if stage=='input_validation' else 503,{'message':('Check the project description and browser history.' if stage=='input_validation' else 'Discovery could not complete. No recommendations were substituted.'),'request_id':request_id})

@@ -14,6 +14,11 @@ MAX_OUTPUT = 2048
 MAX_RESPONSE = 600000
 DEADLINE = 48
 
+class ProviderFailure(ValueError):
+    def __init__(self, kind):
+        self.kind=kind
+        super().__init__(kind)
+
 
 def obj(properties):
     return {'type':'object','additionalProperties':False,'properties':properties,'required':list(properties)}
@@ -34,19 +39,20 @@ class NoRedirect(HTTPRedirectHandler):
 
 def post_json(url, token, body, timeout):
     raw=json.dumps(body,ensure_ascii=True,separators=(',',':')).encode()
-    if len(raw)>MAX_BODY: raise ValueError('Provider request exceeds the safe size limit.')
+    if len(raw)>MAX_BODY: raise ProviderFailure('request_too_large')
     req=Request(url,raw,{'Authorization':'Bearer '+token,'Content-Type':'application/json',
                          'Accept-Encoding':'identity'},method='POST')
     deadline=time.monotonic()+min(12,max(1,timeout))
     with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=min(12,max(1,timeout))) as response:
         data=bytearray()
         while True:
-            if time.monotonic()>deadline: raise ValueError('Provider response timed out.')
+            if time.monotonic()>deadline: raise ProviderFailure('timeout')
             chunk=response.read1(min(65536,MAX_RESPONSE+1-len(data)))
             if not chunk: break
             data.extend(chunk)
-            if len(data)>MAX_RESPONSE: raise ValueError('Provider response exceeds the safe size limit.')
-        return json.loads(data)
+            if len(data)>MAX_RESPONSE: raise ProviderFailure('response_too_large')
+        try: return json.loads(data)
+        except (ValueError,UnicodeDecodeError): raise ProviderFailure('invalid_json') from None
 
 
 def openai(prompt, schema, token, timeout, transport=None):
@@ -55,13 +61,15 @@ def openai(prompt, schema, token, timeout, transport=None):
           'input':prompt,'max_output_tokens':MAX_OUTPUT,
           'text':{'format':{'type':'json_schema','name':'nextwise','strict':True,'schema':schema}}}
     response=(transport or post_json)('https://api.openai.com/v1/responses',token,body,timeout)
-    if response.get('status')!='completed': raise ValueError('Model response was incomplete.')
+    if not isinstance(response,dict): raise ProviderFailure('schema_failure')
+    if response.get('status')!='completed': raise ProviderFailure('incomplete_response')
     parts=[c for item in response.get('output',[]) for c in item.get('content',[])]
-    if any(c.get('type')=='refusal' for c in parts): raise ValueError('The model declined this request.')
+    if any(c.get('type')=='refusal' for c in parts): raise ProviderFailure('refusal')
     texts=[c.get('text') for c in parts if c.get('type')=='output_text']
-    if len(texts)!=1 or not isinstance(texts[0],str): raise ValueError('Invalid model response.')
-    value=json.loads(texts[0])
-    if not isinstance(value,dict): raise ValueError('Invalid model response.')
+    if len(texts)!=1 or not isinstance(texts[0],str): raise ProviderFailure('schema_failure')
+    try: value=json.loads(texts[0])
+    except ValueError: raise ProviderFailure('schema_failure') from None
+    if not isinstance(value,dict): raise ProviderFailure('schema_failure')
     return value
 
 
@@ -108,6 +116,8 @@ def discover(project, *, model, search, history=None, now=time.monotonic):
     sources=[]; seen=set()
     for query in dict.fromkeys(queries):
         result=search(query,remaining())
+        if not isinstance(result,dict) or not isinstance(result.get('results'),list) or any(not isinstance(e,dict) for e in result['results']):
+            raise ProviderFailure('schema_failure')
         for entry in result.get('results',[])[:5]:
             url=entry.get('url'); content=entry.get('content')
             if not safe_url(url) or url in seen or not isinstance(content,str) or len(content.strip())<30: continue
@@ -147,7 +157,8 @@ def discover(project, *, model, search, history=None, now=time.monotonic):
                          'publication_date':source['publication_date'],
                          'date_status':'search_provider_reported' if source['publication_date'] else 'not_verified'})
     return {'understanding':plan['understanding'],'clarifications':[], 'recommendations':accepted,
-            'notice':'Source excerpts are search-provider extracts; claims, project fit and benefits remain unverified.'}
+            'notice':('Source excerpts are search-provider extracts; claims, project fit and benefits remain unverified.'
+                      if accepted else 'No supported opportunities passed evidence and quality checks.')}
 
 
 def parse_date(value):

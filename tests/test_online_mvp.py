@@ -87,6 +87,35 @@ class OnlineTests(unittest.TestCase):
         result=self.api.online.discover('A clinic needs better appointment scheduling.',model=model,
             search=lambda q,t:{'results':[{'url':'https://example.com/source','content':QUOTE}]})
         self.assertEqual(result['recommendations'],[]);self.assertEqual(len(calls),2)
+        self.assertIn('No supported opportunities',result['notice'])
+
+    def test_diagnostics_are_correlated_and_do_not_log_private_data(self):
+        from urllib.error import HTTPError
+        secret='private-project-and-secret'
+        logs=io.StringIO()
+        error=HTTPError('https://example.test/'+secret,429,secret,{},None)
+        with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':secret,'TAVILY_API_KEY':secret}), \
+             patch.object(self.api.online,'post_json',side_effect=error), patch('sys.stdout',logs):
+            code,result=self.dispatch(data={'project':secret*2})
+        events=[json.loads(line) for line in logs.getvalue().splitlines()]
+        self.assertEqual(code,503)
+        self.assertEqual(events[0]['stage'],'project_understanding')
+        self.assertEqual(events[0]['http_status'],429)
+        self.assertEqual(events[0]['kind'],'provider_http_status')
+        self.assertTrue(all(e['request_id']==result['request_id'] for e in events))
+        self.assertNotIn(secret,logs.getvalue())
+
+    def test_incomplete_and_invalid_provider_responses(self):
+        online=self.api.online
+        for response,kind in [({'status':'incomplete'},'incomplete_response'),
+                              ({'status':'completed','output':[]},'schema_failure')]:
+            with self.assertRaises(online.ProviderFailure) as caught:
+                online.openai('fixture',online.PLAN,'secret',12,transport=lambda *args:response)
+            self.assertEqual(caught.exception.kind,kind)
+        with self.assertRaises(online.ProviderFailure):
+            online.discover('A clinic needs better appointment scheduling.',
+                model=lambda *args:{'understanding':'Clinic','clarifications':[], 'queries':['recent AI clinic scheduling']},
+                search=lambda *args:{'results':'malformed'})
 
     def test_quality_screen_history_and_reported_dates(self):
         online=self.api.online

@@ -26,7 +26,7 @@ $('#discover').onclick=async()=>{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),55000);
     let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:project.value,history:discoveryHistory()}),signal:controller.signal});}finally{clearTimeout(timer);}
-    const result=await response.json();if(!response.ok)throw new Error(result.message||'Discovery did not complete.');
+    const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));
     add('h2','Project understanding',$('#understanding'));add('p',result.understanding,$('#understanding'));
     if(result.clarifications.length){add('p','Please add answers to your project description and discover again.',$('#clarifications'));for(const q of result.clarifications)add('p',q,$('#clarifications'));}
     for(const item of result.recommendations){

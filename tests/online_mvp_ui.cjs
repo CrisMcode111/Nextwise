@@ -17,8 +17,11 @@ elements['project-text'].value='A small clinic needs help with appointment sched
 (async()=>{await elements.discover.onclick();
  const cards=elements.recommendations.children;
  if(cards.length!==1 || cards[0].children[0].textContent!=='Synthetic scheduling innovation')throw Error('Recommendation did not render');
- if(!cards[0].children.some(e=>e.tag==='a'&&e.href==='https://example.com/source'))throw Error('Source link missing');
- const dismiss=cards[0].children.find(e=>e.tag==='button'&&e.textContent==='Dismiss');dismiss.onclick();
+ const details=cards[0].children.find(e=>e.tag==='details');
+ if(!details||!details.children.some(e=>e.tag==='a'&&e.href==='https://example.com/source'))throw Error('Expandable source link missing');
+ const actions=cards[0].children.find(e=>e.className==='lens-actions');
+ for(const label of ['Remember','Explore','Dismiss'])if(!actions.children.some(e=>e.textContent===label))throw Error('Missing '+label);
+ const dismiss=actions.children.find(e=>e.tag==='button'&&e.textContent==='Dismiss');dismiss.onclick();
  if(JSON.parse(stored).history[0].decision!=='dismiss')throw Error('Decision was not persisted');
  await elements.discover.onclick();
  if(request.history[0].decision!=='dismiss'||request.history[0].source_url!=='https://example.com/source')throw Error('Decision history not sent');
