@@ -24,6 +24,8 @@ elements['project-text'].value='A small clinic needs help with appointment sched
  actions.children.find(e=>e.textContent==='Remember').onclick();
  const saved=JSON.parse(stored['nextwise.online.workspace.v2']);
  if(!saved.projects[0].records[0].remembered||!saved.projects[0].records[0].item.source_quote)throw Error('Complete opportunity not saved');
+ if(saved.projects[0].records[0].item.novelty_status!=='novelty_unverified')throw Error('Novelty label not persisted');
+ if(!card.children.some(e=>e.textContent==='Novelty not established'))throw Error('Novelty label not displayed');
  await elements.discover.onclick();
  if(request.history[0].decision!=='remember'||request.history[0].source_url!=='https://example.com/source')throw Error('Decision history not sent');
  console.log('PASS: packaged frontend renders and preserves opportunity history');

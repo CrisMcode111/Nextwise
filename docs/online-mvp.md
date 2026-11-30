@@ -54,6 +54,19 @@ Model outputs and suitability are hypotheses,
 not independently validated benefits. No recommendation is substituted when
 providers fail or when no source quotation passes validation.
 
+Research directions are interleaved before filling the exact serialized provider
+request budget. A small host list prioritizes likely primary technical sources
+within each direction; neither host nor an excerpt establishes reliability.
+Full project context and compact history are retained. If they cannot fit with
+evidence, the request fails explicitly rather than silently truncating them.
+The structured novelty label is a model assessment: an established opportunity
+is distinct from a recent development and unknown novelty. A recent label also
+requires the exact source quote to contain an ISO date within 90 days and an
+explicit release, launch, introduction, announcement or debut term. This
+conservative syntax check may reject legitimate recent work and cannot prove
+that the date applies to the named development. Inspect the source independently.
+Older saved records without the field display novelty as not established.
+
 The browser workspace uses `nextwise.online.workspace.v2`: up to ten explicitly
 selected projects, each with its description, latest understanding and results,
 and up to 100 source-keyed opportunities with complete available evidence,
@@ -107,6 +120,13 @@ the difference between publication date and innovation date, traceable source
 evidence, the technical application, realistic feasibility, cost and effort,
 and a concrete next action. Reject generic advice or unsupported claims. Zero
 supported recommendations is a valid outcome, not a reason to weaken checks.
+The positive demonstration requires at least one credible genuinely recent,
+contextually valuable opportunity; zero results alone does not establish it.
+Check autonomous understanding against the owner-reviewed capabilities, inspect
+the original evidence and the proposed feasibility and next action, then exercise
+Remember, Explore, Dismiss and restoration after reload. This one discovery can
+make at most two OpenAI calls and three Tavily Basic searches, without retries;
+the cost estimate above is not an enforced spending cap.
 
 Before releasing whatnext-lens.vercel.app, confirm provider model access and
 production-scoped environment variables, access protection, platform rate

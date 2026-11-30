@@ -10,6 +10,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from datetime import date, timedelta
 from unittest.mock import patch, MagicMock
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -66,7 +67,7 @@ class OnlineTests(unittest.TestCase):
                 'feasibility':'Unknown','cost':'Unknown','effort':'Unknown','uncertainty':'Not tested',
                 'next_action':'Review an example','source_id':'1','source_quote':QUOTE,
                 'novelty':'A synthetic new release','application':'Compare reminders','comparison':'Directly addresses scheduling',
-                'classification':'concrete_ai_development'}]}
+                'classification':'concrete_ai_development','novelty_status':'novelty_unverified'}]}
             return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
         with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'test','TAVILY_API_KEY':'test'}), \
              patch.object(self.api.online,'post_json',side_effect=provider):
@@ -89,6 +90,55 @@ class OnlineTests(unittest.TestCase):
             search=lambda q,t:{'results':[{'url':'https://example.com/source','content':QUOTE}]})
         self.assertEqual(result['recommendations'],[]);self.assertEqual(len(calls),2)
         self.assertIn('No supported opportunities',result['notice'])
+
+    def test_novelty_evidence_and_representative_projects(self):
+        online=self.api.online
+        today=date.today().isoformat()
+        recent=f'The research team released the SyntheticNet model on {today} for better indexing.'
+        old='A recent article discusses the established SyntheticNet model originally released in 2020.'
+        projects=['A culinary intelligence project already generates recipes and needs evidence-backed ingredient analysis.',
+                  'A software team already uses code completion and wants more reliable repository review.',
+                  'A small museum already catalogs exhibits and wants to improve visitor access.']
+        def run(project,quote,status,classification='concrete_ai_development',source_id='1',source_quote=None):
+            def model(prompt,schema,timeout):
+                if schema is online.PLAN: return {'understanding':'Existing capability and unknowns','clarifications':[], 'queries':['recent named research methods']}
+                item={k:'Unknown' for k in online.ITEM['properties']}
+                item.update(innovation='SyntheticNet',classification=classification,novelty_status=status,source_id=source_id,
+                    source_quote=source_quote or quote,application='Proposed transfer; compare on a small sample',uncertainty='Transfer untested')
+                return {'recommendations':[item]}
+            return online.discover(project,model=model,search=lambda q,t:{'results':[{'url':'https://example.com/paper','content':quote,'published_date':today}]})['recommendations']
+        for project in projects:
+            with self.subTest(project=project):
+                self.assertEqual(run(project,recent,'recent_development')[0]['novelty_status'],'recent_development')
+                self.assertEqual(run(project,old,'recent_development'),[])
+                self.assertEqual(run(project,old,'established_opportunity')[0]['novelty_status'],'established_opportunity')
+                self.assertEqual(run(project,old,'novelty_unverified')[0]['novelty_status'],'novelty_unverified')
+                self.assertEqual(run(project,old,'recent_development',classification='generic_advice'),[])
+                self.assertEqual(run(project,old,'invalid'),[])
+                self.assertEqual(run(project,old,'established_opportunity',source_id='99'),[])
+                self.assertEqual(run(project,old,'established_opportunity',source_quote='A fabricated quotation that does not exist.'),[])
+
+    def test_balanced_source_budget_and_exact_provider_request_size(self):
+        online=self.api.online
+        project='A software project already uses automated review. '+('Context detail. '*680)
+        history=[{'innovation':'old '+str(i),'source_url':'https://example.com/history'+str(i),'decision':'seen'} for i in range(10)]
+        prompts=[]; calls=[]
+        def model(prompt,schema,timeout):
+            calls.append(('model',timeout)); prompts.append(prompt)
+            self.assertLessEqual(len(online.encode_body(online.openai_body(prompt,schema))),online.MAX_BODY)
+            if schema is online.PLAN: return {'understanding':'Existing software review','clarifications':[], 'queries':['direct AI research direction','cross-domain AI research direction','enabling AI research direction']}
+            return {'recommendations':[]}
+        def search(query,timeout):
+            calls.append(('search',timeout)); n=sum(1 for name,_ in calls if name=='search')
+            return {'results':[{'url':f'https://example.com/direction{n}-{i}','content':('evidence '+str(i)+' ')*85} for i in range(5)]}
+        online.discover(project,history=history,model=model,search=search)
+        self.assertEqual(len(calls),5)
+        for direction in (1,2,3): self.assertIn(f'direction{direction}-0',prompts[1])
+        self.assertIn(project,prompts[1]);self.assertIn('old 9',prompts[1])
+        self.assertGreaterEqual(len(prompts[1]),len(project))
+        with self.assertRaises(online.ProviderFailure) as caught:
+            online.discover('😀'*12000,model=lambda *args:self.fail('Oversized request reached provider'),search=search)
+        self.assertEqual(caught.exception.kind,'request_too_large')
 
     def test_diagnostics_are_correlated_and_do_not_log_private_data(self):
         from urllib.error import HTTPError
@@ -209,7 +259,7 @@ class OnlineTests(unittest.TestCase):
                 'effort':'Small comparison','uncertainty':'Transfer not demonstrated','next_action':'Compare a small sample',
                 'source_id':source,'source_quote':QUOTE,'novelty':'A named research method',
                 'application':'Proposed transfer from medical imaging','comparison':'Directly addresses cataloguing',
-                'classification':kind}
+                'classification':kind,'novelty_status':'novelty_unverified'}
         def model(prompt,schema,timeout):
             prompts.append(prompt)
             if schema is online.PLAN: return {'understanding':'Museum cataloguing','clarifications':[],

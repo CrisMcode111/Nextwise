@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), project=$('#project-text'), status=$('#sta
 const STORE='nextwise.online.workspace.v2', LEGACY='nextwise.online.project.v1';
 const MAX_PROJECTS=10, MAX_RECORDS=100, MAX_NOTES=4000, MAX_BYTES=1500000;
 const decisions=['seen','remember','explore','dismiss'];
-const fields=['innovation','project_area','improvement','relevance','feasibility','cost','effort','uncertainty','next_action','source_id','source_quote','novelty','application','comparison','classification','source_url','source_title','publication_date','date_status'];
+const fields=['innovation','project_area','improvement','relevance','feasibility','cost','effort','uncertainty','next_action','source_id','source_quote','novelty','novelty_status','application','comparison','classification','source_url','source_title','publication_date','date_status'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 const stamp=()=>new Date().toISOString();
 function newId(){return crypto.randomUUID();}
@@ -103,7 +103,9 @@ function renderCard(r,parent,location){
   const badge=add('p',r.decision==='dismiss'?'Dismissed':r.decision==='explore'?(r.remembered?'Remembered · Exploring':'Exploring'):r.remembered?'Remembered':'Active',card);badge.className='decision-badge';
   if(!item){add('p','An earlier decision was preserved, but the original recommendation and evidence are not available.',card);safeLink(card,r.id,'Original source');}
   else {
-    for(const [label,key] of [['What is new','novelty'],['Project area','project_area'],['Potential improvement','improvement'],['Next action','next_action']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
+    const noveltyLabels={recent_development:'Recent development (source claim; not independently verified)',established_opportunity:'Established opportunity',novelty_unverified:'Novelty not established'};
+    add('p',noveltyLabels[item.novelty_status]||'Novelty not established',card);
+    for(const [label,key] of [['Novelty','novelty'],['Project area','project_area'],['Potential improvement','improvement'],['Next action','next_action']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
     const details=add('details','',card);details.className='lens-details';if(r.decision==='explore')details.open=true;add('summary','Analysis & evidence',details);
     for(const [label,key] of [['Why it matters','relevance'],['How to apply','application'],['Why this opportunity','comparison'],['Feasibility','feasibility'],['Cost','cost'],['Integration effort','effort'],['Uncertainty','uncertainty']])if(item[key]){add('h3',label,details);add('p',item[key],details);}
     add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':'Publication date: not verified.',details);

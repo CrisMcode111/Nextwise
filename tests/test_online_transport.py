@@ -52,7 +52,7 @@ class TransportTests(unittest.TestCase):
                     else:
                         item={k:'A synthetic evaluation' for k in cls.online.ITEM['properties']}
                         item.update({'source_id':'1','source_quote':'A synthetic research finding supports a concrete project integration.',
-                                     'classification':'concrete_ai_development'})
+                                     'classification':'concrete_ai_development','novelty_status':'novelty_unverified'})
                         value={'recommendations':[item]}
                     body=json.dumps({'status':'completed','output':[{'type':'reasoning','summary':[]},
                         {'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}).encode()
