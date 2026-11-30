@@ -23,7 +23,7 @@ $('#discover').onclick=async()=>{
   const button=$('#discover');button.disabled=true;status.textContent='Understanding your project and researching public sources…';
   $('#recommendations').replaceChildren();$('#understanding').replaceChildren();$('#clarifications').replaceChildren();
   try{
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),55000);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);
     let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:project.value,history:discoveryHistory()}),signal:controller.signal});}finally{clearTimeout(timer);}
     const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));

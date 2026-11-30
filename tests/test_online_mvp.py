@@ -7,9 +7,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
@@ -116,6 +117,94 @@ class OnlineTests(unittest.TestCase):
             online.discover('A clinic needs better appointment scheduling.',
                 model=lambda *args:{'understanding':'Clinic','clarifications':[], 'queries':['recent AI clinic scheduling']},
                 search=lambda *args:{'results':'malformed'})
+
+    def test_provider_specific_budgets_and_workflow_deadline(self):
+        online=self.api.online
+        clock=[0.0]; calls=[]
+        def model(prompt,schema,timeout):
+            calls.append(('model',timeout))
+            if schema is online.PLAN:
+                # Reproduce the incident: the first response takes over 12 seconds.
+                clock[0]+=13
+                return {'understanding':'Clinic','clarifications':[],
+                        'queries':['recent clinic AI booking tools','recent clinic AI scheduling tools','recent AI clinic reminders']}
+            return {'recommendations':[]}
+        def search(query,timeout):
+            calls.append(('search',timeout)); clock[0]+=1
+            return {'results':[{'url':'https://example.com/source','content':QUOTE}]}
+        result=online.discover('A clinic needs better appointment scheduling.',model=model,search=search,now=lambda:clock[0])
+        self.assertEqual(result['recommendations'],[])
+        self.assertEqual(calls,[('model',45),('search',10),('search',10),('search',10),('model',45)])
+        clock[0]=0; calls.clear()
+        def late_model(prompt,schema,timeout):
+            clock[0]=131
+            return {'understanding':'Clinic','clarifications':[], 'queries':['recent AI clinic scheduling']}
+        with self.assertRaises(online.ProviderFailure) as caught:
+            online.discover('A clinic needs better appointment scheduling.',model=late_model,
+                            search=lambda *args:self.fail('Search after deadline'),now=lambda:clock[0])
+        self.assertEqual(caught.exception.kind,'timeout')
+
+    def test_transport_does_not_restore_twelve_second_ceiling_and_bounds_reads(self):
+        online=self.api.online
+        observed=[]
+        class Response:
+            def __init__(self, slow=False):
+                self.slow=slow; self.fp=SimpleNamespace(raw=SimpleNamespace(_sock=SimpleNamespace(settimeout=lambda value:None)))
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read1(self, n):
+                if self.slow: time.sleep(.15)
+                if self.fp is None: return b''
+                self.fp=None
+                return b'{}'
+        class Opener:
+            def __init__(self,slow=False): self.slow=slow
+            def open(self,request,timeout):
+                observed.append(timeout)
+                if timeout<=12 and not self.slow: raise TimeoutError('simulated 12-second incident')
+                return Response(self.slow)
+        with patch.object(online,'build_opener',return_value=Opener()):
+            self.assertEqual(online.post_json('https://api.openai.com/v1/responses','secret',{},45),{})
+        self.assertEqual(observed,[45])
+        started=time.monotonic()
+        with patch.object(online,'build_opener',return_value=Opener(True)):
+            with self.assertRaises(online.ProviderFailure) as caught:
+                online.post_json('https://api.tavily.com/search','secret',{},.03)
+        self.assertEqual(caught.exception.kind,'timeout')
+        self.assertLess(time.monotonic()-started,.12)
+
+    def test_late_dns_cannot_dispatch_a_provider_request(self):
+        online=self.api.online
+        address=[(online.socket.AF_INET,online.socket.SOCK_STREAM,0,'',('127.0.0.1',443))]
+        connection=online.DeadlineHTTPSConnection('api.openai.com',deadline=1,active={})
+        with patch.object(online.socket,'getaddrinfo',return_value=address), \
+             patch.object(online.time,'monotonic',return_value=2), \
+             patch.object(online.socket,'socket') as create_socket:
+            with self.assertRaises(online.ProviderFailure) as caught: connection.connect()
+        self.assertEqual(caught.exception.kind,'timeout')
+        create_socket.assert_not_called()
+
+    def test_connection_uses_tls_hostname_and_single_address(self):
+        online=self.api.online
+        address=[(online.socket.AF_INET,online.socket.SOCK_STREAM,0,'',('127.0.0.1',443))]
+        raw=MagicMock(); tls=MagicMock(); context=MagicMock();context.wrap_socket.return_value=tls
+        connection=online.DeadlineHTTPSConnection('api.openai.com',deadline=time.monotonic()+5,active={},context=context)
+        with patch.object(online.socket,'getaddrinfo',return_value=address), \
+             patch.object(online.socket,'socket',return_value=raw) as create_socket:
+            connection.connect()
+        raw.connect.assert_called_once_with(('127.0.0.1',443))
+        context.wrap_socket.assert_called_once_with(raw,server_hostname='api.openai.com')
+        self.assertIs(connection.sock,tls)
+        create_socket.assert_called_once()
+
+    def test_packaged_browser_and_function_budget_alignment(self):
+        online=self.api.online
+        config=json.loads((self.path/'vercel.json').read_text())
+        js=(self.path/'public/demo.js').read_text(encoding='utf-8')
+        self.assertLess(2*online.OPENAI_TIMEOUT+3*online.TAVILY_TIMEOUT,online.DEADLINE)
+        self.assertLess(online.DEADLINE,config['functions']['api/index.py']['maxDuration'])
+        self.assertEqual(config['functions']['api/index.py']['maxDuration'],150)
+        self.assertIn('155000',js)
 
     def test_quality_screen_history_and_reported_dates(self):
         online=self.api.online

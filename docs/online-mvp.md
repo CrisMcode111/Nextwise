@@ -16,9 +16,14 @@ appropriate access and spending policy is in place.
 
 One discovery invocation permits at most two OpenAI calls and three Tavily
 Basic searches, no automatic retries, 2,048 output tokens per model call, a
-32,768-byte provider request cap, a 48-second pre-dispatch deadline and a
-12-second socket timeout. Vercel terminates an invocation at 60 seconds;
-DNS and an individual blocked read may extend beyond the pre-dispatch deadline.
+32,768-byte provider request cap, a 130-second workflow deadline, a 45-second
+total budget for each OpenAI request and a 10-second total budget for each
+Tavily search. The Vercel function limit is 150 seconds and the browser timeout
+is 155 seconds. A daemon transport worker bounds the handler's wait even if DNS
+or response headers stall; a stalled system resolver may outlive the handler.
+Provider response reads are capped by the remaining request budget. The project
+must use Fluid Compute: Hobby's limit is 300 seconds with Fluid Compute, but
+only 60 seconds without it.
 For `gpt-6.1-terra`, OpenAI's published standard pricing is $1 per million
 input tokens and $5 per million output tokens; the conservative request-size
 and output caps suggest roughly $0.09 per session for model use, plus up to

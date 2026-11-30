@@ -20,7 +20,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         files={str(p.relative_to(staging)).replace('\\','/'):p.read_bytes()
                for p in staging.rglob('*') if p.is_file()}
     config=json.loads(files['vercel.json'])
-    config['functions']['api/index.py']['maxDuration']=60
+    config['functions']['api/index.py']['maxDuration']=150
     config['rewrites']=[{'source':'/','destination':'/index.html'},
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/github','destination':'/api/index?route=github'}]
