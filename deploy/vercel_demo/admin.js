@@ -26,7 +26,11 @@
     'Responses missing cached tokens':'Réponses sans jetons en cache','Optional feedback':'Avis facultatifs',
     'Responses are voluntary and do not represent overall user satisfaction.':'Les réponses sont facultatives et ne représentent pas la satisfaction globale.',
     'usefulness':'utilité','relevance':'pertinence','novelty':'nouveauté','feasibility':'faisabilité','actionability':'possibilité d’agir',
-    'Cases open or under review':'Dossiers ouverts ou en cours d’examen','Not recorded':'Non enregistré','true':'oui','false':'non'};
+    'Cases open or under review':'Dossiers ouverts ou en cours d’examen','Not recorded':'Non enregistré','true':'oui','false':'non',
+    'Update limits':'Modifier les limites','Save limits':'Enregistrer les limites',
+    'Limits must be whole numbers within the indicated ranges.':'Les limites doivent être des nombres entiers dans les plages indiquées.',
+    'Limits could not be saved. Refresh and retry.':'Les limites n’ont pas pu être enregistrées. Actualisez et réessayez.',
+    'Reducing capacity does not automatically remove admitted users.':'Réduire la capacité ne retire pas automatiquement les utilisateurs admis.'};
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -44,6 +48,24 @@
       for(const [label,key] of [['Registration enabled','registration_enabled'],['Discovery enabled','discovery_enabled'],
         ['Financial exposure accepted','financial_exposure_accepted'],['Admission capacity','max_admitted'],['Individual daily limit','user_daily'],
         ['Individual monthly limit','user_monthly'],['Global daily limit','global_daily'],['Global monthly limit','global_monthly'],['Quota timezone','quota_timezone']])row(overview,label,s[key]);
+      add('h3','Update limits',overview);
+      add('p','Reducing capacity does not automatically remove admitted users.',overview);
+      const inputs={};
+      for(const [label,key,max] of [['Admission capacity','max_admitted',10000],['Individual daily limit','user_daily',10000],
+        ['Individual monthly limit','user_monthly',10000],['Global daily limit','global_daily',100000],['Global monthly limit','global_monthly',100000]]){
+        const container=add('label',tr(label)+' (0–'+max+')',overview), input=document.createElement('input');
+        input.type='number';input.min='0';input.max=String(max);input.step='1';input.value=String(s[key]);container.append(input);inputs[key]=input;
+      }
+      const save=add('button','Save limits',overview);save.type='button';save.className='button quiet';
+      save.onclick=async()=>{
+        const values={version:s.version};for(const [key,input] of Object.entries(inputs)){
+          const value=input.valueAsNumber;if(!Number.isInteger(value)||value<0||value>Number(input.max)){status.textContent=tr('Limits must be whole numbers within the indicated ranges.');return;}values[key]=value;
+        }
+        save.disabled=true;
+        try{const response=await fetch('/api/admin/limits',{method:'POST',credentials:'same-origin',cache:'no-store',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});if(!response.ok)throw Error();await load();}
+        catch(_){status.textContent=tr('Limits could not be saved. Refresh and retry.');save.disabled=false;}
+      };
       add('h2','Access and usage',overview);
       for(const key of ['admitted','waiting','suspended','revoked'])row(overview,key,data.users?.[key]||0);
       for(const [label,key] of [['Discoveries today','daily'],['Discoveries this month','monthly'],['Active discoveries','active'],

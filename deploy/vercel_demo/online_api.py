@@ -148,10 +148,17 @@ class handler(BaseHTTPRequestHandler):
             if callback not in os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(',') or not beta_cookies.check_origin(
                     self.headers.get('Origin'),callback,self.headers.get('Sec-Fetch-Site')):
                 self.respond(403,{'message':'Request origin is not allowed.'}); return
-            if self.headers.get('Content-Length','0') not in ('0',''): raise ValueError()
+            length=int(self.headers.get('Content-Length','0'))
+            values=None
+            if route=='admin_limits':
+                if not 0<length<=1024 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
+                values=json.loads(self.rfile.read(length).decode('utf-8'))
+                limits={'version':9223372036854775807,'max_admitted':10000,'user_daily':10000,'user_monthly':10000,'global_daily':100000,'global_monthly':100000}
+                if not isinstance(values,dict) or set(values)!=set(limits) or any(type(values[k]) is not int or not 0<=values[k]<=v for k,v in limits.items()): raise ValueError()
+            elif length!=0: raise ValueError()
             owner=uuid.UUID(os.environ['NEXTWISE_BETA_OWNER_USER_ID'])
             ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
-            if route=='admin_overview' and not ledger.http_allowance('admission'):
+            if route!='admin_shutdown' and not ledger.http_allowance('admission'):
                 self.respond(429,{'message':'Please try again later.'}); return
             token=beta_cookies.read(self.headers.get('Cookie',''),'access')
             user=uuid.UUID(beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token))
@@ -159,6 +166,10 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Administration is unavailable.'}); return
             if route=='admin_shutdown':
                 self.respond(200,{'changed':ledger.admin_shutdown(str(user))}); return
+            if route=='admin_limits':
+                if not ledger.admin_update_limits(str(user),values):
+                    self.respond(409,{'message':'Settings changed. Refresh and retry.'}); return
+                self.respond(200,{'updated':True}); return
             self.respond(200,ledger.admin_overview())
         except (ValueError,TypeError,KeyError):
             self.respond(401,{'message':'Administration is unavailable.'})
@@ -200,7 +211,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown'):
+        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return

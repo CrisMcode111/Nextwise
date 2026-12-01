@@ -29,6 +29,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/admission','destination':'/api/index?route=admission'},
                         {'source':'/api/admin/overview','destination':'/api/index?route=admin_overview'},
                         {'source':'/api/admin/shutdown','destination':'/api/index?route=admin_shutdown'},
+                        {'source':'/api/admin/limits','destination':'/api/index?route=admin_limits'},
                         {'source':'/api/github','destination':'/api/index?route=github'},
                         {'source':'/api/auth/start','destination':'/api/index?route=auth_start'},
                         {'source':'/api/auth/callback','destination':'/api/index?route=auth_callback'},

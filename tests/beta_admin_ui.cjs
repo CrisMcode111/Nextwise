@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
-function node(){return {textContent:'',children:[],append(x){this.children.push(x);},replaceChildren(){this.children=[];}};}
+function node(){return {textContent:'',children:[],append(x){this.children.push(x);},replaceChildren(){this.children=[];},get valueAsNumber(){return Number(this.value);}};}
 const elements={'#admin-status':node(),'#admin-overview':node(),'#admin-refresh':node(),'#admin-shutdown':node()};
 const document={querySelector:s=>elements[s],createElement:()=>node()};
-const payload={settings:{quota_timezone:'<untrusted>',discovery_enabled:true},usage:{completed:1,recorded_confirmed_cost_microusd:null},users:{},
+const payload={settings:{quota_timezone:'<untrusted>',discovery_enabled:true,version:4,max_admitted:5,user_daily:1,user_monthly:10,global_daily:5,global_monthly:50},usage:{completed:1,recorded_confirmed_cost_microusd:null},users:{},
   feedback:{feasibility:{responses:0,eligible:1,missing:1}},open_investigations:0};
 let calls=[];
 const fetch=async (url,options)=>{calls.push(url);assert.equal(options.method,'POST');return {ok:true,json:async()=>payload};};
@@ -15,6 +15,8 @@ setImmediate(async()=>{
   assert.match(text,/Quota timezone: <untrusted>/);assert.match(text,/Recorded confirmed micro-USD: Not recorded/);
   await elements['#admin-shutdown'].onclick();
   assert.deepEqual(calls,['/api/admin/overview','/api/admin/shutdown','/api/admin/overview']);
+  const save=elements['#admin-overview'].children.find(n=>n.textContent==='Save limits');await save.onclick();
+  assert.deepEqual(calls.slice(-2),['/api/admin/limits','/api/admin/overview']);
   const french={'#admin-status':node(),'#admin-overview':node(),'#admin-refresh':node(),'#admin-shutdown':node()};
   vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{document:{querySelector:s=>french[s],createElement:()=>node()},
     fetch,window:{NEXTWISE_LANGUAGE:'fr',confirm:()=>true}});

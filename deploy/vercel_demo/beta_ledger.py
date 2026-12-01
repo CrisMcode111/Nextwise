@@ -34,6 +34,11 @@ class Ledger:
     def admin_shutdown(self, actor):
         return self._call('select whatnext_private.admin_shutdown(%s)', (actor,))[0]
 
+    def admin_update_limits(self, actor, values):
+        return self._call('select whatnext_private.admin_update_limits(%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['version'],values['max_admitted'],values['user_daily'],values['user_monthly'],
+                           values['global_daily'],values['global_monthly']))[0]
+
     def reconcile_expired(self):
         return self._call('select whatnext_private.reconcile_expired()', ())[0]
 

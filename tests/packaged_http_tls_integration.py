@@ -1,5 +1,6 @@
 """Disposable PostgreSQL, actual packaged HTTP handler, simulated providers."""
 import importlib.util
+import concurrent.futures
 import json
 import os
 from pathlib import Path
@@ -96,6 +97,25 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('admin_overview',None,origin='https://attacker.example')[0],403)
             with patch.dict(os.environ,{'NEXTWISE_BETA_OWNER_USER_ID':''}):
                 self.assertNotEqual(post('admin_overview',None)[0],200)
+            settings=overview['settings']
+            limits={key:settings[key] for key in ('version','max_admitted','user_daily','user_monthly','global_daily','global_monthly')}
+            self.assertEqual(post('admin_limits',limits,'fixture-other')[0],403)
+            self.assertEqual(post('admin_limits',limits,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_limits',{**limits,'user_daily':True})[0],401)
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('select whatnext_private.admin_update_limits(%s,%s,%s,%s,%s,%s,%s)',
+                                 (str(uuid.uuid4()),limits['version'],9,1,10,5,50))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select version,max_admitted from whatnext_private.beta_settings').fetchone(),(limits['version'],limits['max_admitted']))
+            self.assertEqual(post('admin_limits',{**limits,'max_admitted':6}),(200,{'updated':True}))
+            self.assertEqual(post('admin_limits',limits)[0],409)
+            next_limits={**limits,'version':limits['version']+1}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(lambda capacity:post('admin_limits',{**next_limits,'max_admitted':capacity})[0],[7,8]))
+            self.assertEqual(sorted(outcomes),[200,409])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='limits_updated'",(self.user,)).fetchone()[0],2)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.investigation_cases c join whatnext_private.case_feedback_refs r on r.case_id=c.id join whatnext_private.feedback_events f on f.id=r.feedback_id where c.trigger_code=%s and f.discovery_id=%s",('insufficient_evidence',result['discovery_id'])).fetchone()[0],1)
             self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())},'fixture-other')[0],400)
