@@ -27,8 +27,8 @@ class TransportTests(unittest.TestCase):
         if not openssl: raise unittest.SkipTest('OpenSSL is required for loopback TLS tests')
         cls.temp=tempfile.TemporaryDirectory();cls.addClassCleanup(cls.temp.cleanup)
         root=Path(cls.temp.name);bundle=root/'bundle';build_online_mvp.build(bundle)
-        if (bundle/'requirements.txt').read_text().strip()!='httpx==0.28.1':
-            raise AssertionError('Packaged dependency is not pinned to the tested HTTPX version')
+        if set((bundle/'requirements.txt').read_text().splitlines())!={'httpx==0.28.1','psycopg[binary]==3.3.9'}:
+            raise AssertionError('Packaged dependencies are not pinned to tested versions')
         spec=importlib.util.spec_from_file_location('packaged_transport',bundle/'lib/online.py')
         cls.online=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.online)
         cert=root/'cert.pem';key=root/'key.pem'

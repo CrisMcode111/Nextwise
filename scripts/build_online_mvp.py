@@ -5,7 +5,8 @@ import tempfile
 import build_vercel_demo as base
 
 ROOT=Path(__file__).resolve().parents[1]
-EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','requirements.txt'}
+EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
+                          'lib/beta_ledger.py','lib/beta_workflow.py','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -25,10 +26,14 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/github','destination':'/api/index?route=github'}]
     files.update({'vercel.json':(json.dumps(config,indent=2)+'\n').encode(),
-        'requirements.txt':b'httpx==0.28.1\n',
+        'requirements.txt':b'httpx==0.28.1\npsycopg[binary]==3.3.9\n',
         'api/index.py':(ROOT/'deploy/vercel_demo/online_api.py').read_bytes(),
         'lib/online.py':(ROOT/'deploy/vercel_demo/online.py').read_bytes(),
         'lib/github_ingestion.py':(ROOT/'deploy/vercel_demo/github_ingestion.py').read_bytes(),
+        'lib/beta_auth.py':(ROOT/'deploy/vercel_demo/beta_auth.py').read_bytes(),
+        'lib/beta_identity.py':(ROOT/'deploy/vercel_demo/beta_identity.py').read_bytes(),
+        'lib/beta_ledger.py':(ROOT/'deploy/vercel_demo/beta_ledger.py').read_bytes(),
+        'lib/beta_workflow.py':(ROOT/'deploy/vercel_demo/beta_workflow.py').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),
         'public/demo.js':(ROOT/'deploy/vercel_demo/online.js').read_bytes()})
     assert set(files)==EXPECTED
