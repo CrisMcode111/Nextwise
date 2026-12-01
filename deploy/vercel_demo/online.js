@@ -214,10 +214,10 @@ $('#discover').onclick=async()=>{
     const answer=$('#clarification-answer')?.value?.trim();if(!answer||answer.length>2000){status.textContent='Enter a clarification of up to 2,000 characters.';return;}
     continuation={discovery_id:clarificationPending.discoveryId,clarification:answer};clarificationPending=null;
   }
-  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Discovery is in progress…';
+  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;if($('#language-select'))$('#language-select').disabled=true;refreshProjects();status.textContent='Discovery is in progress…';
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
-    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
+    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,language:window.NEXTWISE_LANGUAGE||'en',idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
     const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));
     if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error('Discovery returned an invalid result.');
     if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error('Discovery returned an invalid completion time.');
@@ -231,7 +231,7 @@ $('#discover').onclick=async()=>{
       if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);p.latestDiscoveryAt=result.completed_at;p.latestDiscoveryId=validId(result.discovery_id)?result.discovery_id:'';}p.updatedAt=stamp();}))return;
     render();status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':items.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
   }catch(error){status.textContent=(error.message||'Discovery failed.')+' Previous successful discovery results remain visible.';}
-  finally{busy=false;b.disabled=false;b.textContent='Discover AI opportunities';$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;refreshProjects();}
+  finally{busy=false;b.disabled=false;b.textContent='Discover AI opportunities';$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;if($('#language-select'))$('#language-select').disabled=false;refreshProjects();}
 };
 project.value=current().description;render();
 
