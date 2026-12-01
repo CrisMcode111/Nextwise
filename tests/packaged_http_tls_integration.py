@@ -63,10 +63,11 @@ class PackagedHTTPTests(unittest.TestCase):
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
              'NEXTWISE_AUTH_PUBLISHABLE_KEY':'fixture','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
              'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':DSN,
-             'NEXTWISE_DIGEST_KEY':'x'*32,'OPENAI_API_KEY':'fixture','TAVILY_API_KEY':'fixture','VERCEL':'1'}
-        def post(route,body,token='fixture-user'):
+             'NEXTWISE_DIGEST_KEY':'x'*32,'OPENAI_API_KEY':'fixture','TAVILY_API_KEY':'fixture','VERCEL':'1',
+             'NEXTWISE_BETA_OWNER_USER_ID':self.user}
+        def post(route,body,token='fixture-user',origin='https://beta.example'):
             request=Request('http://127.0.0.1:%s/api/index?route=%s' % (self.server.server_port,route),
-                data=json.dumps(body).encode(),headers={'Origin':'https://beta.example','Sec-Fetch-Site':'same-origin',
+                data=(json.dumps(body).encode() if body is not None else b''),headers={'Origin':origin,'Sec-Fetch-Site':'same-origin',
                 'Content-Type':'application/json','Cookie':'__Host-wn-access='+token},method='POST')
             try:
                 with urlopen(request,timeout=10) as response: return response.status,json.load(response)
@@ -78,6 +79,16 @@ class PackagedHTTPTests(unittest.TestCase):
             feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
                       'event_type':'reason','evaluation':'insufficient_evidence','idempotency_key':str(uuid.uuid4())}
             self.assertEqual(post('feedback',feedback)[0],200)
+            code,overview=post('admin_overview',None)
+            self.assertEqual(code,200)
+            self.assertEqual(overview['usage']['completed'],1)
+            self.assertEqual(overview['feedback']['feasibility'],{'eligible':1,'responses':0,'missing':1})
+            self.assertEqual(overview['open_investigations'],1)
+            self.assertIsNone(overview['usage']['recorded_confirmed_cost_microusd'])
+            self.assertEqual(post('admin_overview',None,'fixture-other')[0],403)
+            self.assertEqual(post('admin_overview',None,origin='https://attacker.example')[0],403)
+            with patch.dict(os.environ,{'NEXTWISE_BETA_OWNER_USER_ID':''}):
+                self.assertNotEqual(post('admin_overview',None)[0],200)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.investigation_cases c join whatnext_private.case_feedback_refs r on r.case_id=c.id join whatnext_private.feedback_events f on f.id=r.feedback_id where c.trigger_code=%s and f.discovery_id=%s",('insufficient_evidence',result['discovery_id'])).fetchone()[0],1)
             self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())},'fixture-other')[0],400)

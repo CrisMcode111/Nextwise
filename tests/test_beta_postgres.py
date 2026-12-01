@@ -74,6 +74,10 @@ class BetaPostgresTests(unittest.TestCase):
         """)
         denied=self.sql("set role authenticated; select whatnext_private.take_http_allowance('auth_start')",check=False)
         self.assertNotEqual(denied.returncode,0)
+        denied=self.sql('set role authenticated; select whatnext_private.admin_overview()',check=False)
+        self.assertNotEqual(denied.returncode,0)
+        allowed=self.sql('set role service_role; select whatnext_private.admin_overview() is not null')
+        self.assertEqual(allowed.stdout.strip(),'t')
 
     def test_concurrent_admission_reservation_and_permissions(self):
         users = [str(uuid.uuid4()) for _ in range(8)]

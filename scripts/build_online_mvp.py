@@ -7,7 +7,7 @@ import build_vercel_demo as base
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
                           'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py',
-                          'public/bootstrap.js','public/translations.js','requirements.txt'}
+                          'public/bootstrap.js','public/translations.js','public/admin.html','public/admin.js','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -27,6 +27,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/feedback','destination':'/api/index?route=feedback'},
                         {'source':'/api/admission','destination':'/api/index?route=admission'},
+                        {'source':'/api/admin/overview','destination':'/api/index?route=admin_overview'},
                         {'source':'/api/github','destination':'/api/index?route=github'},
                         {'source':'/api/auth/start','destination':'/api/index?route=auth_start'},
                         {'source':'/api/auth/callback','destination':'/api/index?route=auth_callback'},
@@ -45,6 +46,8 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         'lib/beta_http.py':(ROOT/'deploy/vercel_demo/beta_http.py').read_bytes(),
         'public/bootstrap.js':(ROOT/'deploy/vercel_demo/bootstrap.js').read_bytes(),
         'public/translations.js':(ROOT/'deploy/vercel_demo/translations.js').read_bytes(),
+        'public/admin.html':(ROOT/'deploy/vercel_demo/admin.html').read_bytes(),
+        'public/admin.js':(ROOT/'deploy/vercel_demo/admin.js').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),
         'public/demo.js':(ROOT/'deploy/vercel_demo/online.js').read_bytes()})
     assert set(files)==EXPECTED

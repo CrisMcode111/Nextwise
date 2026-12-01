@@ -26,6 +26,9 @@ class Ledger:
     def http_allowance(self, route):
         return self._call('select whatnext_private.take_http_allowance(%s)', (route,))[0]
 
+    def admin_overview(self):
+        return self._call('select whatnext_private.admin_overview()', ())[0]
+
     def reconcile_expired(self):
         return self._call('select whatnext_private.reconcile_expired()', ())[0]
 

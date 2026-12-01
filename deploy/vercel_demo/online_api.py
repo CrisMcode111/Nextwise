@@ -120,6 +120,28 @@ class handler(BaseHTTPRequestHandler):
             self.respond(401,{'message':'Authentication is unavailable.'})
         except Exception:
             self.respond(503,{'message':'Admission is unavailable.'})
+    def beta_admin_overview(self):
+        if os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
+            self.respond(503,{'message':'Administration is unavailable.'}); return
+        try:
+            callback=os.environ['NEXTWISE_AUTH_CALLBACK']
+            if callback not in os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(',') or not beta_cookies.check_origin(
+                    self.headers.get('Origin'),callback,self.headers.get('Sec-Fetch-Site')):
+                self.respond(403,{'message':'Request origin is not allowed.'}); return
+            if self.headers.get('Content-Length','0') not in ('0',''): raise ValueError()
+            owner=uuid.UUID(os.environ['NEXTWISE_BETA_OWNER_USER_ID'])
+            ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
+            if not ledger.http_allowance('admission'):
+                self.respond(429,{'message':'Please try again later.'}); return
+            token=beta_cookies.read(self.headers.get('Cookie',''),'access')
+            user=uuid.UUID(beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token))
+            if user!=owner:
+                self.respond(403,{'message':'Administration is unavailable.'}); return
+            self.respond(200,ledger.admin_overview())
+        except (ValueError,TypeError,KeyError):
+            self.respond(401,{'message':'Administration is unavailable.'})
+        except Exception:
+            self.respond(503,{'message':'Administration is unavailable.'})
     def beta_github(self):
         if os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
             self.respond(503,{'message':'Repository reading is unavailable.'}); return
@@ -156,6 +178,8 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
+        if routes==['admin_overview']:
+            self.beta_admin_overview(); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return
         if len(routes)==1 and routes[0] in ('discover','feedback') and not self.is_isolated_dev():
