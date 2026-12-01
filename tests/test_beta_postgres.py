@@ -198,6 +198,12 @@ class BetaPostgresTests(unittest.TestCase):
           e2 := whatnext_private.record_feedback(u,d,r,'reason','not_relevant',null,gen_random_uuid());
           if e2 is null or (select count(*) from whatnext_private.feedback_current where discovery_id=d) <> 1
              or (select count(*) from whatnext_private.feedback_events where discovery_id=d) <> 2 then raise exception 'current/history'; end if;
+          perform whatnext_private.record_feedback(u,d,r,'reason','not_relevant',null,gen_random_uuid());
+          if (select count(*) from whatnext_private.investigation_cases where investigator='relevance' and trigger_code='relevance_concern' and engine_version='test') <> 1
+             or (select count(*) from whatnext_private.case_feedback_refs f join whatnext_private.investigation_cases c on c.id=f.case_id
+                 where c.investigator='relevance' and c.trigger_code='relevance_concern' and c.engine_version='test') <> 2
+             or exists(select 1 from whatnext_private.investigation_cases where investigator='relevance' and (hypothesis is not null or human_validated or review_status<>'open')) then
+             raise exception 'signal deduplication or review boundary'; end if;
         end $$;
         """)
 
