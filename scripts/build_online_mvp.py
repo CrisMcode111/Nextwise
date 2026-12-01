@@ -25,6 +25,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
     config['rewrites']=[{'source':'/','destination':'/index.html'},
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/feedback','destination':'/api/index?route=feedback'},
+                        {'source':'/api/admission','destination':'/api/index?route=admission'},
                         {'source':'/api/github','destination':'/api/index?route=github'},
                         {'source':'/api/auth/start','destination':'/api/index?route=auth_start'},
                         {'source':'/api/auth/callback','destination':'/api/index?route=auth_callback'},

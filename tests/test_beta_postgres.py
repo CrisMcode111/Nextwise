@@ -167,6 +167,15 @@ class BetaPostgresTests(unittest.TestCase):
           if not exists(select 1 from whatnext_private.discoveries where id=d and state='interrupted' and usage_status='uncertain') then
             raise exception 'uncertain usage not retained';
           end if;
+          u := gen_random_uuid(); k := gen_random_uuid();
+          insert into auth.users(id) values(u);
+          perform whatnext_private.admit(u);
+          select discovery_id,attempt_id into d,a from whatnext_private.reserve(u,k,decode(repeat('aa',32),'hex'),'test','en');
+          update whatnext_private.discovery_attempts set created_at=clock_timestamp()-interval '4 minutes' where id=a;
+          perform whatnext_private.reconcile_expired();
+          if not exists(select 1 from whatnext_private.discoveries where id=d and state='interrupted' and usage_status='uncertain') then
+            raise exception 'abandoned reservation not reconciled';
+          end if;
         end $$;
         """)
 

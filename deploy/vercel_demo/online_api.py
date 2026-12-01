@@ -100,6 +100,26 @@ class handler(BaseHTTPRequestHandler):
             self.respond(400,{'message':'The request could not be accepted.'})
         except Exception:
             self.respond(503,{'message':'Discovery is unavailable.'})
+    def beta_admission(self):
+        if os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
+            self.respond(503,{'message':'Authentication is unavailable.'}); return
+        try:
+            callback=os.environ['NEXTWISE_AUTH_CALLBACK']
+            if callback not in os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(',') or not beta_cookies.check_origin(
+                    self.headers.get('Origin'),callback,self.headers.get('Sec-Fetch-Site')):
+                self.respond(403,{'message':'Request origin is not allowed.'}); return
+            if self.headers.get('Content-Length','0') not in ('0',''): raise ValueError()
+            ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
+            if not ledger.http_allowance('admission'):
+                self.respond(429,{'message':'Please try again later.'}); return
+            access=beta_cookies.read(self.headers.get('Cookie',''),'access')
+            user=beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],access)
+            admission=ledger.admit(user)
+            self.respond(200,{'user_id':user,'status':admission})
+        except (ValueError,TypeError,KeyError):
+            self.respond(401,{'message':'Authentication is unavailable.'})
+        except Exception:
+            self.respond(503,{'message':'Admission is unavailable.'})
     @staticmethod
     def is_isolated_dev():
         # The legacy shared code has no admission or quota ledger. It is never a
@@ -110,6 +130,8 @@ class handler(BaseHTTPRequestHandler):
         routes=query.get('route',[])
         if len(routes)==1 and routes[0] in ('auth_start','auth_refresh','auth_logout'):
             self.auth_route(routes[0],query); return
+        if routes==['admission']:
+            self.beta_admission(); return
         if len(routes)==1 and routes[0] in ('discover','feedback') and not self.is_isolated_dev():
             self.beta_discovery(routes[0]); return
         if not self.is_isolated_dev():

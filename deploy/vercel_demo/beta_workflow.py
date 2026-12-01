@@ -47,6 +47,7 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
         raise Rejected('invalid_identity_or_request') from None
     canonical = json.dumps([project,history,language], ensure_ascii=False, separators=(',',':')).encode('utf-8')
     digest = hmac.new(digest_key, canonical, hashlib.sha256).digest()
+    ledger.reconcile_expired()
     status = ledger.admit(user)
     if status != 'admitted':
         raise Rejected(status)

@@ -16,6 +16,7 @@ QUOTE = 'The synthetic scheduling service supports appointment reminders for cli
 class Ledger:
     def __init__(self):
         self.user=None; self.state='new'; self.id=str(uuid4()); self.attempt=str(uuid4()); self.stages=[]; self.key=None
+    def reconcile_expired(self): return 0
     def admit(self, user): self.user=user; return 'admitted'
     def reserve(self,user,key,digest,engine,language):
         if self.key: return ('existing',self.id,None)

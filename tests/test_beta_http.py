@@ -22,6 +22,7 @@ def test_packaged_auth_routes_enforce_cookie_and_origin():
         class Ledger:
             def __init__(self,*args): pass
             def http_allowance(self,route): return True
+            def admit(self,user): return 'waiting'
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
              'NEXTWISE_AUTH_PUBLISHABLE_KEY':'public','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
              'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':'fixture'}
@@ -57,6 +58,10 @@ def test_packaged_auth_routes_enforce_cookie_and_origin():
             with patch.object(api.beta_http.beta_auth,'logout',return_value=None):
                 status,head,body=dispatch('POST','/api/index?route=auth_logout',{**origin,'Cookie':'__Host-wn-access=old.access'})
                 assert status==200 and 'Max-Age=0' in head and body=={'authenticated':False}
+            user=str(uuid4())
+            with patch.object(api.beta_identity,'verified_google_user',return_value=user):
+                status,_,body=dispatch('POST','/api/index?route=admission',{**origin,'Cookie':'__Host-wn-access=old.access'})
+                assert status==200 and body=={'user_id':user,'status':'waiting'}
             class Denied(Ledger):
                 def http_allowance(self,route): return False
             with patch.object(api.beta_ledger,'Ledger',Denied):
