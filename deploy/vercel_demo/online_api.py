@@ -26,9 +26,16 @@ class handler(BaseHTTPRequestHandler):
                         'X-Content-Type-Options':'nosniff','Content-Length':str(len(raw))}.items(): self.send_header(key,val)
         self.end_headers(); self.wfile.write(raw)
     def do_GET(self):
-        self.respond(200,{'mode':'online','configured':all(os.environ.get(k) for k in
+        self.respond(200,{'mode':'online','configured':self.is_isolated_dev() and all(os.environ.get(k) for k in
             ('NEXTWISE_ACCESS_TOKEN','OPENAI_API_KEY','TAVILY_API_KEY'))})
+    @staticmethod
+    def is_isolated_dev():
+        # The legacy shared code has no admission or quota ledger. It is never a
+        # public-beta authorization mechanism and cannot run in Vercel deployments.
+        return os.environ.get('NEXTWISE_ISOLATED_DEV_MODE')=='1' and not os.environ.get('VERCEL') and not os.environ.get('VERCEL_ENV')
     def do_POST(self):
+        if not self.is_isolated_dev():
+            self.respond(503,{'message':'Controlled beta discovery is not configured.'}); return
         expected=os.environ.get('NEXTWISE_ACCESS_TOKEN','')
         supplied=self.headers.get('X-Nextwise-Access','')
         if len(expected)<32 or not hmac.compare_digest(expected,supplied):
@@ -82,7 +89,9 @@ class handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=20000 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
             data=json.loads(self.rfile.read(length).decode('utf-8'))
-            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history'}: raise ValueError()
+            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history','language'}: raise ValueError()
+            language=data.get('language','en')
+            if language not in ('en','fr'): raise ValueError()
             def model(prompt,schema,timeout):
                 return run_stage('project_understanding' if schema is online.PLAN else 'recommendation_assessment',
                     lambda:online.openai(prompt,schema,openai_key,timeout))
@@ -96,7 +105,7 @@ class handler(BaseHTTPRequestHandler):
                 if search_count<=2: options['start_date']=(date.today()-timedelta(days=90)).isoformat()
                 return run_stage('tavily_search_'+str(search_count),lambda:online.post_json('https://api.tavily.com/search',tavily_key,
                     options,timeout))
-            result=online.discover(data['project'],history=data.get('history'),model=model,search=search)
+            result=online.discover(data['project'],history=data.get('history'),language=language,model=model,search=search)
             if not result['clarifications']:
                 from datetime import datetime, timezone
                 result['completed_at']=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')

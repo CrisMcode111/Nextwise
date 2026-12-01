@@ -21,6 +21,11 @@ QUOTE='The synthetic AI scheduling service supports appointment reminders for cl
 
 
 class OnlineTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict('os.environ', {'NEXTWISE_ISOLATED_DEV_MODE':'1'}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory(prefix='nextwise-online-test-'); cls.addClassCleanup(cls.temp.cleanup)
@@ -47,6 +52,12 @@ class OnlineTests(unittest.TestCase):
         self.assertIn('Discover AI opportunities',html)
         self.assertNotIn('GUIDED_SCENARIO',js)
         self.assertNotIn('data/memory',html+js)
+
+    def test_shared_code_cannot_enable_public_deployment(self):
+        with patch.dict('os.environ', {'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'test','TAVILY_API_KEY':'test','VERCEL':'1'}), \
+             patch.object(self.api.online,'post_json',side_effect=AssertionError('provider call forbidden')):
+            code, _ = self.dispatch()
+            self.assertEqual(code,503)
 
     def test_packaged_handler_pipeline_and_frontend(self):
         calls=[]
@@ -99,6 +110,26 @@ class OnlineTests(unittest.TestCase):
                 for phrase in ('strategic, commercial, operational and technical','not generic business advice','Do not put private project details'):
                     self.assertIn(phrase,prompts[0])
                 self.assertEqual(len(prompts),2)
+
+    def test_language_prompt_preserves_evidence_contract(self):
+        online=self.api.online
+        for language in ('en','fr'):
+            prompts=[]
+            def model(prompt,schema,timeout):
+                prompts.append(prompt)
+                if schema is online.PLAN:
+                    return {'understanding':'Synthetic project','clarifications':[],'queries':['named synthetic AI tool for project']}
+                item={k:'Unknown' for k in online.ITEM['properties']}
+                item.update(innovation='Synthetic AI tool',project_area='Operations',classification='concrete_ai_development',
+                            novelty_status='novelty_unverified',source_id='1',source_quote=QUOTE)
+                return {'recommendations':[item]}
+            result=online.discover('A synthetic clinic requires scheduling support.',language=language,model=model,
+                                   search=lambda q,t:{'results':[{'url':'https://example.com/a','content':QUOTE}]})
+            self.assertEqual(result['recommendations'][0]['source_quote'],QUOTE)
+            self.assertIn('in French' if language=='fr' else 'in English',prompts[0])
+            self.assertIn('Do not translate source_quote',prompts[1])
+        with self.assertRaises(ValueError):
+            online.discover('A synthetic clinic requires scheduling support.',language='de',model=None,search=None)
 
     def test_planning_contract_and_sanitized_diagnostics(self):
         online=self.api.online
