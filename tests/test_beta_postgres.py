@@ -321,7 +321,7 @@ class BetaPostgresTests(unittest.TestCase):
                 return tuple(convert(value) for value in values)
         user=str(uuid.uuid4()); key=str(uuid.uuid4())
         self.sql("insert into auth.users(id) values ('%s')" % user)
-        self.sql('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=40, global_daily=40')
+        self.sql('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=40, global_daily=40, user_daily=1, user_monthly=10')
         auth={'id':user,'email_confirmed_at':'2026-01-01T00:00:00Z',
               'identities':[{'provider':'google','identity_data':{'email_verified':True}}]}
         transport=httpx.MockTransport(lambda request:httpx.Response(200,json=auth))

@@ -25,6 +25,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         def do_POST(self):
             length=int(self.headers.get('Content-Length','0'));self.rfile.read(length)
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
+            elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
+                'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/discover':
                 release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
                                        {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
@@ -81,7 +83,13 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
         browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
         assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
-        print('PASS: packaged browser admission, pending animation, reduced motion, mobile width, French workspace and account change')
+        browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/admin.html'%server.server_port})
+        for _ in range(100):
+            if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
+        print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:
         release.set();process.terminate();process.wait(timeout=10);server.shutdown();server.server_close();worker.join(timeout=3)

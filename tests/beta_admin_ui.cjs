@@ -15,4 +15,10 @@ setImmediate(async()=>{
   assert.match(text,/Quota timezone: <untrusted>/);assert.match(text,/Recorded confirmed micro-USD: Not recorded/);
   await elements['#admin-shutdown'].onclick();
   assert.deepEqual(calls,['/api/admin/overview','/api/admin/shutdown','/api/admin/overview']);
+  const french={'#admin-status':node(),'#admin-overview':node(),'#admin-refresh':node(),'#admin-shutdown':node()};
+  vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{document:{querySelector:s=>french[s],createElement:()=>node()},
+    fetch,window:{NEXTWISE_LANGUAGE:'fr',confirm:()=>true}});
+  setImmediate(()=>{const body=french['#admin-overview'].children.map(n=>n.textContent).join('\n');
+    assert.match(body,/0 réponses \/ 1 admissibles ; 1 manquantes/);
+    assert.match(body,/Fuseau horaire des quotas: <untrusted>/);});
 });
