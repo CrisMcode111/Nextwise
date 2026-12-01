@@ -131,6 +131,14 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertEqual(stage('search'), 'f')
         self.assertEqual(stage('planning'), 't')
         self.assertEqual(stage('planning'), 'f')
+        def report(owner, token, input_tokens, cached):
+            return self.sql("select whatnext_private.record_model_usage('%s','%s','%s','%s','planning',%s,40,%s)" %
+                            (owner,discovery,attempt,token,input_tokens,cached)).stdout.strip()
+        self.assertEqual(report(other,lease,'120','20'),'f')
+        self.assertEqual(report(user,str(uuid.uuid4()),'120','20'),'f')
+        self.assertEqual(report(user,lease,'120','121'),'f')
+        self.assertEqual(report(user,lease,'120','20'),'t')
+        self.assertEqual(report(user,lease,'120','20'),'f')
         self.assertEqual(self.sql("select whatnext_private.finish_attempt('%s','%s','%s','%s','clarification')" % (user,discovery,attempt,lease)).stdout.strip(), 't')
         self.assertEqual(self.sql("select coalesce(whatnext_private.continue_discovery('%s','%s',%s)::text,'rejected')" % (other,discovery,digest)).stdout.strip(), 'rejected')
         self.assertEqual(self.sql("select coalesce(whatnext_private.continue_discovery('%s','%s',decode(repeat('aa',32),'hex'))::text,'rejected')" % (user,discovery)).stdout.strip(), 'rejected')
@@ -139,6 +147,9 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertEqual(self.sql("select whatnext_private.claim_attempt('%s','%s','%s','%s')" % (user,discovery,attempt2,lease)).stdout.strip(), 't')
         attempt = attempt2
         self.assertEqual(stage('planning'), 't')
+        self.assertEqual(self.sql("select whatnext_private.record_model_usage('%s','%s','%s','%s','planning',null,null,null)" % (user,discovery,attempt,lease)).stdout.strip(),'t')
+        self.assertEqual(self.sql("select count(*) from whatnext_private.model_usage_reports where attempt_id='%s' and input_tokens is null and output_tokens is null" % attempt).stdout.strip(),'1')
+        self.assertNotEqual(self.sql('set role authenticated; select * from whatnext_private.model_usage_reports',check=False).returncode,0)
         self.assertEqual([stage('search') for _ in range(4)], ['t','t','t','f'])
         self.assertEqual(stage('assessment'), 't')
         self.assertEqual(stage('assessment'), 'f')

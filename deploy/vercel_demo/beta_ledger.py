@@ -27,7 +27,9 @@ class Ledger:
         return self._call('select whatnext_private.take_http_allowance(%s)', (route,))[0]
 
     def admin_overview(self):
-        return self._call('select whatnext_private.admin_overview()', ())[0]
+        value=self._call('select whatnext_private.admin_overview()', ())[0]
+        value['model_usage']=self._call('select whatnext_private.admin_model_usage_overview()', ())[0]
+        return value
 
     def admin_shutdown(self, actor):
         return self._call('select whatnext_private.admin_shutdown(%s)', (actor,))[0]
@@ -47,6 +49,10 @@ class Ledger:
 
     def consume(self, user, discovery, attempt, lease, stage):
         return self._call('select whatnext_private.consume_stage(%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,stage))[0]
+
+    def record_model_usage(self, user, discovery, attempt, lease, stage, usage):
+        return self._call('select whatnext_private.record_model_usage(%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (user,discovery,attempt,lease,stage,*usage))[0]
 
     def finish(self, user, discovery, attempt, lease, outcome):
         return self._call('select whatnext_private.finish_attempt(%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,outcome))[0]

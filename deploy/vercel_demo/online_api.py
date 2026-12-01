@@ -77,7 +77,27 @@ class handler(BaseHTTPRequestHandler):
             digest_key=os.environ['NEXTWISE_DIGEST_KEY'].encode('utf-8')
             openai_key=os.environ['OPENAI_API_KEY']; tavily_key=os.environ['TAVILY_API_KEY']
             if not openai_key or not tavily_key: raise ValueError()
-            def model(prompt,schema,timeout): return online.openai(prompt,schema,openai_key,timeout)
+            reported_usage=None
+            def model(prompt,schema,timeout):
+                nonlocal reported_usage
+                reported_usage=None
+                def transport(url,token,body,deadline):
+                    nonlocal reported_usage
+                    response=online.post_json(url,token,body,deadline)
+                    usage=response.get('usage') if isinstance(response,dict) else None
+                    usage=usage if isinstance(usage,dict) else {}
+                    def count(value):
+                        return value if type(value) is int and 0<=value<=2147483647 else None
+                    input_tokens=count(usage.get('input_tokens'));output_tokens=count(usage.get('output_tokens'))
+                    details=usage.get('input_tokens_details');details=details if isinstance(details,dict) else {}
+                    cached=count(details.get('cached_tokens'))
+                    if input_tokens is None or (cached is not None and cached>input_tokens): cached=None
+                    reported_usage=(input_tokens,output_tokens,cached)
+                    return response
+                return online.openai(prompt,schema,openai_key,timeout,transport=transport)
+            def take_model_usage():
+                nonlocal reported_usage
+                value=reported_usage;reported_usage=None;return value
             search_count=0
             def search(query,timeout):
                 nonlocal search_count
@@ -87,7 +107,7 @@ class handler(BaseHTTPRequestHandler):
                 if search_count<=2: options['start_date']=(date.today()-timedelta(days=90)).isoformat()
                 return online.post_json('https://api.tavily.com/search',tavily_key,options,timeout)
             result=beta_workflow.execute(access_token=access,request=data,identity=identify,ledger=ledger,model=model,search=search,
-                                         digest_key=digest_key,engine_version='e507f1d-beta-1')
+                                         digest_key=digest_key,engine_version='e507f1d-beta-1',model_usage=take_model_usage)
             if not result['clarifications']:
                 from datetime import datetime,timezone
                 result['completed_at']=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')

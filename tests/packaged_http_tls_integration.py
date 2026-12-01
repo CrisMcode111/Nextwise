@@ -59,7 +59,8 @@ class PackagedHTTPTests(unittest.TestCase):
                 item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
                             novelty_status='novelty_unverified',source_id='1',source_quote=quote)
                 value={'recommendations':[item]}
-            return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
+            return {'status':'completed','usage':{'input_tokens':120,'output_tokens':40,'input_tokens_details':{'cached_tokens':20}},
+                    'output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
              'NEXTWISE_AUTH_PUBLISHABLE_KEY':'fixture','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
              'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':DSN,
@@ -76,6 +77,9 @@ class PackagedHTTPTests(unittest.TestCase):
             request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid.uuid4())}
             status,result=post('discover',request)
             self.assertEqual(status,200); self.assertEqual(calls,['model','search','model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*),sum(input_tokens),sum(output_tokens),sum(cached_input_tokens) from whatnext_private.model_usage_reports').fetchone(),(2,240,80,40))
+                self.assertEqual(conn.execute('select usage_status from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone()[0],'uncertain')
             feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
                       'event_type':'reason','evaluation':'insufficient_evidence','idempotency_key':str(uuid.uuid4())}
             self.assertEqual(post('feedback',feedback)[0],200)
@@ -84,6 +88,9 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(overview['usage']['completed'],1)
             self.assertEqual(overview['feedback']['feasibility'],{'eligible':1,'responses':0,'missing':1})
             self.assertEqual(overview['open_investigations'],1)
+            self.assertEqual(overview['model_usage']['authorized_model_calls'],2)
+            self.assertEqual(overview['model_usage']['responses_recorded'],2)
+            self.assertEqual(overview['model_usage']['input_tokens_reported'],240)
             self.assertIsNone(overview['usage']['recorded_confirmed_cost_microusd'])
             self.assertEqual(post('admin_overview',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_overview',None,origin='https://attacker.example')[0],403)

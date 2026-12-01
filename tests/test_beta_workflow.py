@@ -82,3 +82,30 @@ def test_ledger_parameterizes_calls_and_requires_verified_tls():
     assert ledger.admit('test-input')=='admitted'
     assert seen['params']==('test-input',) and 'test-input' not in seen['sql']
     assert seen['options']['sslmode']=='verify-full' and seen['options']['prepare_threshold'] is None
+
+
+def test_reported_usage_is_recorded_even_if_model_output_fails():
+    class UsageLedger(Ledger):
+        def __init__(self): super().__init__(); self.reports=[]
+        def record_model_usage(self,*args): self.reports.append(args[-2:]); return True
+    ledger=UsageLedger()
+    def failed_model(*args): raise ValueError('invalid synthetic response')
+    with pytest.raises(ValueError,match='invalid synthetic response'):
+        beta_workflow.execute(access_token='fixture',request={'project':'A synthetic clinic needs appointment scheduling support.',
+            'idempotency_key':str(uuid4())},identity=lambda _:str(uuid4()),ledger=ledger,model=failed_model,
+            search=lambda *args:None,digest_key=b'x'*32,engine_version='fixture',model_usage=lambda:(120,40,None))
+    assert ledger.reports==[('planning',(120,40,None))]
+    assert ledger.state=='failed'
+
+
+def test_usage_write_rejection_stops_subsequent_provider_calls():
+    class ClosedLedger(Ledger):
+        def record_model_usage(self,*args): return False
+    ledger=ClosedLedger();calls=[]
+    def model(*args): calls.append('model'); return {'understanding':'Synthetic','clarifications':[],'queries':['synthetic research']}
+    def search(*args): calls.append('search'); raise AssertionError('search must not run')
+    with pytest.raises(beta_workflow.Rejected,match='accounting_unavailable'):
+        beta_workflow.execute(access_token='fixture',request={'project':'A synthetic clinic needs appointment scheduling support.',
+            'idempotency_key':str(uuid4())},identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
+            digest_key=b'x'*32,engine_version='fixture',model_usage=lambda:(None,None,None))
+    assert calls==['model'] and ledger.state=='failed'

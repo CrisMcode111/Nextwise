@@ -28,7 +28,7 @@ def _input(project, history, language):
             raise Rejected('invalid_input')
 
 
-def execute(*, access_token, request, identity, ledger, model, search, digest_key, engine_version):
+def execute(*, access_token, request, identity, ledger, model, search, digest_key, engine_version, model_usage=None):
     """Run one initial request or single clarification continuation.
 
     `identity` validates through the trusted Auth server. `ledger` methods must
@@ -69,7 +69,13 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
     def checked_model(prompt, schema, timeout):
         stage = 'planning' if schema is online.PLAN else 'assessment'
         if not ledger.consume(user, discovery, attempt, lease, stage): raise Rejected('execution_unavailable')
-        return model(prompt, schema, timeout)
+        try:
+            return model(prompt, schema, timeout)
+        finally:
+            if model_usage is not None:
+                usage=model_usage()
+                if usage is not None and not ledger.record_model_usage(user,discovery,attempt,lease,stage,usage):
+                    raise Rejected('accounting_unavailable')
     def checked_search(query, timeout):
         if not ledger.consume(user, discovery, attempt, lease, 'search'): raise Rejected('execution_unavailable')
         return search(query, timeout)
