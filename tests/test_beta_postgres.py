@@ -268,6 +268,14 @@ class BetaPostgresTests(unittest.TestCase):
                  where c.investigator='relevance' and c.trigger_code='relevance_concern' and c.engine_version='test') <> 2
              or exists(select 1 from whatnext_private.investigation_cases where investigator='relevance' and (hypothesis is not null or human_validated or review_status<>'open')) then
              raise exception 'signal deduplication or review boundary'; end if;
+          perform whatnext_private.record_feedback(u,d,null,'feasibility','2',null,gen_random_uuid());
+          perform whatnext_private.record_feedback(u,d,null,'feasibility','1',null,gen_random_uuid());
+          perform whatnext_private.record_feedback(u,d,null,'feasibility','3',null,gen_random_uuid());
+          if (select count(*) from whatnext_private.investigation_cases where trigger_code='low_feasibility' and engine_version='test') <> 1
+             or (select count(*) from whatnext_private.case_feedback_refs f join whatnext_private.investigation_cases c on c.id=f.case_id
+                 where c.trigger_code='low_feasibility' and c.engine_version='test') <> 2
+             or exists(select 1 from whatnext_private.investigation_cases where trigger_code='low_feasibility' and (hypothesis is not null or human_validated or review_status<>'open')) then
+             raise exception 'feasibility signal or review boundary'; end if;
         end $$;
         """)
 
