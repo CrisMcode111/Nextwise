@@ -179,6 +179,42 @@ class BetaPostgresTests(unittest.TestCase):
         end $$;
         """)
 
+    def test_quota_day_and_month_attribution(self):
+        self.sql("""
+        do $$
+        declare u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+          day_value date := (clock_timestamp() at time zone 'Europe/Paris')::date;
+          month_value date := date_trunc('month',day_value::timestamp)::date;
+          d uuid; result_value text;
+        begin
+          insert into auth.users(id) values(u),(v);
+          update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true,
+            financial_exposure_accepted=true, max_admitted=100, user_daily=1, user_monthly=100,
+            global_daily=1000, global_monthly=1000, quota_timezone='Europe/Paris';
+          perform whatnext_private.admit(u); perform whatnext_private.admit(v);
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),day_value-1,
+                   date_trunc('month',(day_value-1)::timestamp)::date,'test','en','completed');
+          select result,discovery_id into result_value,d from whatnext_private.reserve(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),'test','en');
+          if result_value <> 'reserved' then raise exception 'previous day counted against daily quota: %',result_value; end if;
+          if not exists(select 1 from whatnext_private.discoveries where id=d and quota_day=day_value and quota_month=month_value) then
+            raise exception 'reservation attributed to wrong period';
+          end if;
+          update whatnext_private.discoveries set state='completed' where id=d;
+          select result into result_value from whatnext_private.reserve(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),'test','en');
+          if result_value <> 'quota_exhausted' then raise exception 'daily quota not enforced: %',result_value; end if;
+          update whatnext_private.beta_settings set user_daily=100,user_monthly=1;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),month_value-1,
+                   (month_value-interval '1 month')::date,'test','en','completed');
+          select result,discovery_id into result_value,d from whatnext_private.reserve(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),'test','en');
+          if result_value <> 'reserved' then raise exception 'previous month counted against monthly quota: %',result_value; end if;
+          update whatnext_private.discoveries set state='completed' where id=d;
+          select result into result_value from whatnext_private.reserve(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),'test','en');
+          if result_value <> 'quota_exhausted' then raise exception 'monthly quota not enforced: %',result_value; end if;
+        end $$;
+        """)
+
     def test_feedback_ownership_and_current_values(self):
         self.sql("""
         do $$
