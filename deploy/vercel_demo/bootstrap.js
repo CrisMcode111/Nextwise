@@ -8,13 +8,28 @@
   let currentUser=null, loaded=false;
   const say=message=>{gate.replaceChildren();const p=document.createElement('p');p.textContent=message;p.setAttribute('role','status');gate.append(p);};
   const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.className='button quiet';b.textContent=label;b.onclick=fn;gate.append(b);};
+  function demo(){
+    hide();say('Synthetic demonstration: the project and opportunity below are invented examples, not research or recommendations.');
+    const heading=document.createElement('h2');heading.textContent='Project understanding';gate.append(heading);
+    const understanding=document.createElement('p');understanding.textContent='A fictional neighbourhood library wants to make its free community workshops easier to discover and organize.';gate.append(understanding);
+    const card=document.createElement('article');card.className='card recommendation';gate.append(card);
+    const title=document.createElement('h3');title.textContent='Example: explore a workshop planning assistant';card.append(title);
+    const summary=document.createElement('p');summary.textContent='An illustrative opportunity to examine how a planning assistant might help staff organize workshop information.';card.append(summary);
+    const details=document.createElement('details'),label=document.createElement('summary');label.textContent='View example analysis';details.append(label);
+    const explanation=document.createElement('p');explanation.textContent='This example has no source evidence. Feasibility, cost and benefits are unknown; a real discovery would require independent research.';details.append(explanation);card.append(details);
+    const decision=document.createElement('p');decision.setAttribute('role','status');decision.textContent='No demo decision yet.';card.append(decision);
+    for(const [name,message] of [['Remember','Remembered in this demonstration.' ],['Explore','Marked for exploration in this demonstration.'],['Dismiss','Dismissed in this demonstration.'],['Undo dismissal','Dismissal undone in this demonstration.']]){
+      const action=document.createElement('button');action.type='button';action.className='button quiet';action.textContent=name;action.onclick=()=>{decision.textContent=message;};card.append(action);
+    }
+    button('Back to beta access',check);
+  }
   async function post(url){const response=await fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store'});return {response,data:await response.json()};}
   function signal(){localStorage.setItem(SIGNAL,crypto.randomUUID());}
   function hide(){layout.hidden=true;}
   async function signIn(){
     try {const {response,data}=await post('/api/auth/start');if(!response.ok)throw Error();
       const target=new URL(data.authorization_url);if(target.protocol!=='https:')throw Error();location.assign(target.href);
-    }catch(_){say('Sign-in is unavailable. Please try again later.');button('Sign in with Google',signIn);}
+    }catch(_){say('Sign-in is unavailable. Please try again later.');button('Explore demo',demo);button('Sign in with Google',signIn);}
   }
   async function signOut(){
     hide();currentUser=null;try{localStorage.removeItem(OWNER);signal();}catch(_){}
@@ -56,10 +71,10 @@
       if(!result.response.ok||!validId(result.data.user_id))throw Error();
       if(result.data.status!=='admitted'){
         say(result.data.status==='waiting'?'You are on the beta waiting list. Sign in again to check for an available place.':'This account does not currently have beta access.');
-        button('Check again',check);button('Sign out',signOut);return;
+        button('Explore demo',demo);button('Check again',check);button('Sign out',signOut);return;
       }
       prepare(result.data.user_id);
-    }catch(_){say('Sign in to check beta access.');button('Sign in with Google',signIn);}
+    }catch(_){say('Explore the synthetic demo or sign in to check beta access.');button('Explore demo',demo);button('Join the beta / Sign in',signIn);}
   }
   window.addEventListener('storage',event=>{if(event.key===SIGNAL&&currentUser){hide();currentUser=null;say('The session changed in another tab. Reload to continue.');}});
   // A background tab must revalidate before revealing a previously loaded workspace.
