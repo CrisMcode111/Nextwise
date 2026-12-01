@@ -110,3 +110,7 @@
 .lens-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #ddd8ca;padding-top:12px}
 .lens-ui [hidden]{display:none!important}
 @media(max-width:700px){.lens-ui .topbar{height:auto}.lens-ui .brand{font-size:22px}.lens-ui .project-panel,.lens-ui .recommendation{padding:18px}}
+
+.lens-ui .recommendation { overflow-wrap:anywhere; }
+.lens-ui .opportunity-area { color:#34684f; font-weight:600; margin-bottom:.35rem; }
+.lens-ui .lens-details summary { cursor:pointer; font-weight:600; }

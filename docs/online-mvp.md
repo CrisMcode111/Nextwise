@@ -142,3 +142,38 @@ For a separate comparison bundle, run `python -c "import sys; sys.path.insert(0,
 This does not update the existing preview. Compare against saved prior results;
 provider outputs are nondeterministic and a real comparison requires explicit
 authorization and incurs provider usage.
+
+## Refinement verification and release handoff
+
+The default opportunity card shows the project area, identifiable AI opportunity,
+expected improvement and proposed application. View full analysis opens the
+supporting assessment and evidence; reading it does not change a decision. A
+completed discovery has a UTC server completion timestamp displayed in local
+browser time. The workspace retains first discovery, latest rediscovery and user
+update times separately; older records without a reliable discovery time remain
+undated. Rediscovery updates the displayed assessment, not an archived snapshot.
+Zero-result discoveries are recorded; clarification and failure do not replace
+previous successful results. Discovery remains on demand.
+
+Owner verification after a protected preview is available:
+
+1. Review the compact cards, project areas and View full analysis on a discovery
+   already available in that origin, or review the offline fixture browser test.
+2. Check the discovery date, local time and temporal notice. Expand a card and
+   inspect the source, quotation and assessment without changing its decision.
+3. Exercise Remember, Explore, notes, progress, Dismiss and Undo; reload and
+   verify persistence. Browser storage is specific to the deployment origin, so
+   opportunities from the previous preview will not automatically appear.
+
+Offline fixtures verify contracts and UI behavior, not autonomous semantic
+quality. A future live semantic check of the expanded planning scope may use at
+most one representative mixed or commercial project, only with explicit owner
+authorization for provider charges.
+
+Before production, verify production-scoped environment configuration and model
+compatibility; confirm access protection; configure and verify rate limiting and
+provider spending safeguards; verify the production deployment, existing
+production target and rollback procedure; and obtain explicit owner release
+authorization. Existing per-request budgets and access token are not a durable
+global spending cap. Platform rate limits and provider spending safeguards must
+be verified or configured by the owner; they are not established by this bundle.

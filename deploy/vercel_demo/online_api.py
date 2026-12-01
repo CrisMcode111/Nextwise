@@ -97,6 +97,9 @@ class handler(BaseHTTPRequestHandler):
                 return run_stage('tavily_search_'+str(search_count),lambda:online.post_json('https://api.tavily.com/search',tavily_key,
                     options,timeout))
             result=online.discover(data['project'],history=data.get('history'),model=model,search=search)
+            if not result['clarifications']:
+                from datetime import datetime, timezone
+                result['completed_at']=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
             stage='workflow';event('success')
             self.respond(200,result)
         except Exception as exc:

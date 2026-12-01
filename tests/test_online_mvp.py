@@ -79,6 +79,27 @@ class OnlineTests(unittest.TestCase):
         payload=json.dumps({'script':str(self.path/'public/demo.js'),'result':result})
         subprocess.run(['node',str(ROOT/'tests/online_mvp_ui.cjs')],input=payload,text=True,check=True,timeout=10)
 
+    def test_transversal_planning_and_simulated_project_areas(self):
+        online=self.api.online
+        for project,area in [('A software team wants more reliable automated code review.', 'Technical architecture'),
+                             ('A small retailer wants to reach and retain more customers.', 'Customer acquisition'),
+                             ('A clinic wants to reduce manual appointment administration.', 'Operations')]:
+            with self.subTest(area=area):
+                prompts=[]
+                def model(prompt,schema,timeout):
+                    prompts.append(prompt)
+                    if schema is online.PLAN:
+                        return {'understanding':project,'clarifications':[],'queries':['named synthetic AI tool for project']}
+                    item={k:'Unknown' for k in online.ITEM['properties']}
+                    item.update(innovation='Synthetic AI tool',project_area=area,classification='concrete_ai_development',
+                                novelty_status='novelty_unverified',source_id='1',source_quote=QUOTE)
+                    return {'recommendations':[item]}
+                result=online.discover(project,model=model,search=lambda q,t:{'results':[{'url':'https://example.com/source','content':QUOTE}]})
+                self.assertEqual(result['recommendations'][0]['project_area'],area)
+                for phrase in ('strategic, commercial, operational and technical','not generic business advice','Do not put private project details'):
+                    self.assertIn(phrase,prompts[0])
+                self.assertEqual(len(prompts),2)
+
     def test_bad_evidence_never_becomes_recommendation(self):
         calls=[]
         def model(prompt,schema,timeout):

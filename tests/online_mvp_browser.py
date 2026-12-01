@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             for _ in range(100):
                 if browser.evaluate('document.querySelectorAll("#recommendations article").length===1'):break
                 time.sleep(.1)
-            assert browser.evaluate('document.querySelector("#recommendations h2")?.textContent')=='Synthetic appointment tool'
+            assert browser.evaluate('document.querySelector("#recommendations article h2")?.textContent')=='Synthetic appointment tool'
             assert browser.evaluate('document.querySelector("#recommendations a")?.href')=='https://example.com/source0'
             assert calls==['model','search','model'] and not browser.blocked_requests
             click('#recommendations','Remember')
@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('No saved or exploring') && document.querySelector('#recommendations .decision-badge').textContent==='Active'")
             click('#recommendations','Remember')
             click('#recommendations','Explore')
-            assert browser.evaluate("document.querySelector('#recommendations details').open && document.querySelector('#recommendations details').textContent.includes('Feasibility') && document.querySelector('#recommendations .exploration').textContent.includes('Prerequisites')")
+            assert browser.evaluate("!document.querySelector('#recommendations details').open && document.querySelector('#recommendations details').textContent.includes('Feasibility') && document.querySelector('#recommendations .exploration').textContent.includes('Prerequisites')")
             browser.evaluate('''document.querySelector('#recommendations .exploration textarea').value='<img src=x onerror=alert(1)> personal note';document.querySelector('#recommendations .exploration select').value='investigating';true''')
             click('#recommendations','Save notes and progress')
             before=len(calls);reload()
@@ -123,6 +123,18 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             browser.call('Page.navigate',{'url':browser.allowed_origin+'/'})
             wait("document.querySelector('#recommendations textarea')?.value.includes('personal note')")
             assert len(calls)==before
+            # Rediscovery of the same source preserves the first discovery and user work.
+            previous=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2')).projects[0]")
+            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+            wait("!document.querySelector('#discover').disabled")
+            later=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2')).projects[0]")
+            assert later['latestDiscoveryAt'] != previous['latestDiscoveryAt']
+            assert later['records'][0]['discoveredAt'] == previous['records'][0]['discoveredAt']
+            assert later['records'][0]['rediscoveredAt'] == later['latestDiscoveryAt']
+            assert later['records'][0]['updatedAt'] == previous['records'][0]['updatedAt']
+            assert later['records'][0]['decision']=='explore' and later['records'][0]['remembered']
+            assert 'personal note' in later['records'][0]['notes'] and later['records'][0]['progress']=='investigating'
+            before=len(calls)
             click('#recommendations','Dismiss')
             assert browser.evaluate("!document.querySelector('#recommendations article') && document.querySelector('#workspace-content .dismissed-history').open && document.querySelector('#workspace-content').textContent.includes('Undo dismissal')")
             reload();assert browser.evaluate("!document.querySelector('#recommendations article') && document.querySelector('#workspace-content').textContent.includes('Dismissed opportunities (1)')")
@@ -133,15 +145,15 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             # A fresh successful discovery keeps the previously saved opportunity.
             scenario['variant']=1
             browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
-            wait("document.querySelector('#recommendations h2')?.textContent.includes('Second tool')")
+            wait("document.querySelector('#recommendations article h2')?.textContent.includes('Second tool')")
             assert histories[-1][0]['decision']=='explore' and histories[-1][0]['source_url']=='https://example.com/source0'
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool') && !document.querySelector('#recommendations img')")
             scenario['fail']=True
             browser.evaluate("document.querySelector('#discover').click();true")
             wait("document.querySelector('#status').textContent.includes('could not complete')")
-            assert browser.evaluate("document.querySelector('#recommendations h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
+            assert browser.evaluate("document.querySelector('#recommendations article h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
             reload()
-            assert browser.evaluate("document.querySelector('#recommendations h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
+            assert browser.evaluate("document.querySelector('#recommendations article h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
             scenario['fail']=False
             # Projects have independent decisions and remain switchable after navigation.
             browser.evaluate("document.querySelector('#new-project').click();document.querySelector('#project-text').value='A different project describes an art museum collection.';document.querySelector('#project-text').dispatchEvent(new Event('input'));true")
