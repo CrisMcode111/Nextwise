@@ -10,6 +10,7 @@ const utcTime=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:
 const localTime=v=>new Date(v).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'});
 function newId(){return crypto.randomUUID();}
 function freshProject(description=''){return {id:newId(),description,updatedAt:stamp(),understanding:'',clarifications:[],latest:[],records:[]};}
+function validId(value){return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);}
 function validUrl(value){try{if(typeof value!=='string'||/[\u0000-\u001f\u007f]/.test(value))return false;const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&value.length<=2048;}catch(_){return false;}}
 function cleanItem(item){
   if(!item||typeof item!=='object'||!validUrl(item.source_url)||typeof item.innovation!=='string')return null;
@@ -33,7 +34,7 @@ function cleanState(raw){
     ids.add(p.id);const seen=new Set(),records=[];
     for(const r of p.records){const clean=cleanRecord(r);if(!clean)throw Error('Invalid opportunity');if(!seen.has(clean.id)){records.push(clean);seen.add(clean.id);}}
     return {id:p.id,description:p.description,updatedAt:typeof p.updatedAt==='string'?p.updatedAt.slice(0,40):'',
-      latestDiscoveryAt:utcTime(p.latestDiscoveryAt), understanding:typeof p.understanding==='string'?p.understanding.slice(0,3000):'',
+      latestDiscoveryAt:utcTime(p.latestDiscoveryAt),latestDiscoveryId:validId(p.latestDiscoveryId)?p.latestDiscoveryId:'', understanding:typeof p.understanding==='string'?p.understanding.slice(0,3000):'',
       clarifications:Array.isArray(p.clarifications)?p.clarifications.filter(x=>typeof x==='string').slice(0,2).map(x=>x.slice(0,300)):[],
       latest:Array.isArray(p.latest)?p.latest.filter(x=>typeof x==='string'&&seen.has(x)).slice(0,3):[],records};
   });
@@ -72,6 +73,42 @@ function commit(change){
 }
 function add(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
 function button(label,parent,action){const b=add('button',label,parent);b.type='button';b.className='button quiet';b.onclick=action;return b;}
+async function submitFeedback(discoveryId,recommendationId,eventType,evaluation,comment,message){
+  if(!validId(discoveryId)||(recommendationId&&!validId(recommendationId)))return;
+  message.textContent='Sending feedback…';
+  try{
+    const response=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({discovery_id:discoveryId,recommendation_id:recommendationId||null,event_type:eventType,
+        evaluation,comment:comment||null,idempotency_key:crypto.randomUUID()})});
+    if(!response.ok)throw Error();message.textContent='Thank you. Your feedback was saved.';
+  }catch(_){message.textContent='Feedback could not be saved. Your discovery remains available.';}
+}
+function recommendationFeedback(item,parent){
+  if(!validId(item?.discovery_id)||!validId(item?.recommendation_id))return;
+  const form=add('details','',parent);add('summary','Share optional feedback',form);
+  add('p','Please do not include confidential project information in feedback.',form).className='meta';
+  const label=add('label','Reason',form),choice=add('select','',label);
+  for(const [value,text] of [['','Choose a reason'],['already_known','Already known'],['already_implemented','Already implemented'],
+    ['not_relevant','Not relevant'],['too_expensive','Too expensive'],['too_complex','Too complex'],
+    ['insufficient_evidence','Insufficient evidence'],['insufficient_novelty','Insufficient novelty'],['valuable','Valuable and worth exploring']]){
+    const option=add('option',text,choice);option.value=value;
+  }
+  const commentLabel=add('label','Optional comment (up to 500 characters)',form),comment=add('textarea','',commentLabel);comment.maxLength=500;
+  const message=add('p','',form);message.setAttribute('role','status');
+  button('Send feedback',form,()=>{if(!choice.value){message.textContent='Choose a reason or skip feedback.';return;}
+    submitFeedback(item.discovery_id,item.recommendation_id,'reason',choice.value,comment.value,message);});
+}
+function discoveryFeedback(discoveryId,parent){
+  if(!validId(discoveryId))return;
+  const section=add('details','',parent);add('summary','Rate this discovery (optional)',section);
+  add('p','Rate any dimension from 1 to 5, or skip it. Please do not include confidential information.',section).className='meta';
+  for(const [type,title] of [['usefulness','Overall usefulness'],['relevance','Relevance'],['novelty','Novelty to you'],['feasibility','Feasibility'],['actionability','Actionability']]){
+    const row=add('div','',section),label=add('label',title,row),choice=add('select','',label);
+    for(const value of ['','1','2','3','4','5']){const option=add('option',value||'Skip',choice);option.value=value;}
+    const message=add('span','',row);message.setAttribute('role','status');
+    button('Save',row,()=>{if(choice.value)submitFeedback(discoveryId,null,type,choice.value,null,message);});
+  }
+}
 function projectFor(s){return s.projects.find(p=>p.id===s.current);}
 function findRecord(s,id){return projectFor(s).records.find(r=>r.id===id);}
 function discoveryHistory(p=current()){
@@ -133,6 +170,7 @@ function renderCard(r,parent,location){
     button('Dismiss',actions,()=>mutateRecord(r.id,x=>{x.previousDecision=x.decision;x.decision='dismiss';},'Dismissed. You can undo this in Dismissed opportunities.',location));
     if(location==='workspace'&&r.remembered)button('Remove from saved',actions,()=>mutateRecord(r.id,x=>{x.remembered=false;if(x.decision==='remember')x.decision='seen';},'Removed from saved opportunities.',location));
   }
+  if(item)recommendationFeedback(item,card);
   const feedback=add('p','',card);feedback.className='decision-feedback';feedback.setAttribute('role','status');
   return card;
 }
@@ -145,6 +183,7 @@ function render(){
   const active=p.latest.map(id=>p.records.find(r=>r.id===id)).filter(r=>r&&r.decision!=='dismiss');
   add('h2',p.latestDiscoveryAt?'Discovery results - '+localTime(p.latestDiscoveryAt):'Discovery results',recommendations);
   if(p.latestDiscoveryAt)add('p','Discovery reflects the information available at the time of research. Results may differ when a new discovery is performed.',recommendations).className='meta';
+  discoveryFeedback(p.latestDiscoveryId,recommendations);
   if(!p.latest.length)add('p',p.latestDiscoveryAt?'No supported opportunities found in this discovery.':'Your latest discovery results will appear here.',recommendations).className='meta';
   else if(!active.length)add('p','No active opportunities in the latest discovery.',recommendations).className='meta';
   for(const r of active)renderCard(r,recommendations,'active');
@@ -189,7 +228,7 @@ $('#discover').onclick=async()=>{
       while(p.records.length+additions.length>MAX_RECORDS){const index=p.records.findIndex(r=>r.decision==='seen'&&!r.remembered&&!r.notes&&!items.some(item=>item.source_url===r.id));if(index<0)throw Error('Workspace limit');p.records.splice(index,1);}
       if(!result.clarifications.length)for(const item of items){let r=p.records.find(x=>x.id===item.source_url);if(!r){r=cleanRecord({id:item.source_url,item,innovation:item.innovation,decision:'seen',discoveredAt:result.completed_at});p.records.push(r);}else{r.item=item;r.innovation=item.innovation.slice(0,300);r.rediscoveredAt=result.completed_at;}}
       p.clarifications=result.clarifications.filter(x=>typeof x==='string').slice(0,2).map(x=>x.slice(0,300));
-      if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);p.latestDiscoveryAt=result.completed_at;}p.updatedAt=stamp();}))return;
+      if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);p.latestDiscoveryAt=result.completed_at;p.latestDiscoveryId=validId(result.discovery_id)?result.discovery_id:'';}p.updatedAt=stamp();}))return;
     render();status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':items.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
   }catch(error){status.textContent=(error.message||'Discovery failed.')+' Previous successful discovery results remain visible.';}
   finally{busy=false;b.disabled=false;b.textContent='Discover AI opportunities';$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;refreshProjects();}

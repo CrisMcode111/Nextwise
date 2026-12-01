@@ -8,11 +8,12 @@ class Element {
 }
 const elements={};for(const id of ['project-text','status','project-file','github-url','read-github','discover','access-code','recommendations','understanding','clarifications','workspace-content','project-select','new-project','discovery-activity'])elements[id]=new Element(id);
 elements['access-code'].value='x'.repeat(32);
-let stored={},request=null,response=payload.result,fail=false,calls=0;
+let stored={},request=null,response={...payload.result,discovery_id:'11111111-1111-4111-8111-111111111111',
+  recommendations:payload.result.recommendations.map(x=>({...x,recommendation_id:'22222222-2222-4222-8222-222222222222'}))},fail=false,calls=0,feedbackRequest=null;
 const context={document:{querySelector:s=>s==='#intelligence-field'?null:elements[s.slice(1)],createElement:t=>new Element(t)},
   window:{NEXTWISE_WORKSPACE_KEY:'nextwise.online.workspace.v2',NEXTWISE_IMPORT_LEGACY:true},
   crypto,URL,localStorage:{getItem:k=>stored[k]||null,setItem:(k,v)=>{stored[k]=v;}},AbortController,setTimeout,clearTimeout,
-  fetch:async(url,options)=>{calls++;request=JSON.parse(options.body);return {ok:!fail,json:async()=>fail?{message:'Synthetic failure'}:response};},readProjectFile:async()=>'',console};
+  fetch:async(url,options)=>{if(url==='/api/feedback'){feedbackRequest=JSON.parse(options.body);return {ok:true,json:async()=>({event_id:'fixture'})};}calls++;request=JSON.parse(options.body);return {ok:!fail,json:async()=>fail?{message:'Synthetic failure'}:response};},readProjectFile:async()=>'',console};
 vm.runInNewContext(fs.readFileSync(payload.script,'utf8'),context);
 elements['project-text'].value='A small clinic needs help with appointment scheduling.';
 (async()=>{await elements.discover.onclick();
@@ -21,6 +22,11 @@ elements['project-text'].value='A small clinic needs help with appointment sched
  const details=card.children.find(e=>e.tag==='details');
  if(!details||details.open||details.children[0].textContent!=='View full analysis'||!details.children.some(e=>e.tag==='a'&&e.href==='https://example.com/source'))throw Error('Expandable source link missing');
  if(!card.children.some(e=>e.textContent==='Bookings')||!card.children.some(e=>e.textContent==='Review appointment reminders')||!card.children.some(e=>e.textContent==='Compare reminders'))throw Error('Compact fields missing');
+ const form=card.children.find(e=>e.tag==='details'&&e.children[0].textContent==='Share optional feedback');
+ if(!form||!form.children.some(e=>e.textContent.includes('do not include confidential')))throw Error('Feedback confidentiality reminder missing');
+ form.children.find(e=>e.tag==='label').children[0].value='not_relevant';
+ form.children.find(e=>e.textContent==='Send feedback').onclick();await new Promise(resolve=>setTimeout(resolve,0));
+ if(!feedbackRequest||feedbackRequest.discovery_id!=='11111111-1111-4111-8111-111111111111'||feedbackRequest.recommendation_id!=='22222222-2222-4222-8222-222222222222'||feedbackRequest.evaluation!=='not_relevant')throw Error('Feedback references were not submitted');
  const snapshot=JSON.stringify(stored);const readingCalls=calls;details.open=true;details.open=false;
  if(JSON.stringify(stored)!==snapshot||calls!==readingCalls)throw Error('Reading changed state or requested providers');
  const actions=card.children.find(e=>e.className==='lens-actions');
