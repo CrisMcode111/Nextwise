@@ -1,10 +1,10 @@
 'use strict';
 (() => {
-  const status=document.querySelector('#admin-status'), overview=document.querySelector('#admin-overview');
+  const status=document.querySelector('#admin-status'), overview=document.querySelector('#admin-overview'), shutdown=document.querySelector('#admin-shutdown');
   const add=(tag,text,parent)=>{const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;};
   const row=(parent,label,value)=>add('p',label+': '+(value===null||value===undefined?'Not recorded':String(value)),parent);
   async function load(){
-    overview.replaceChildren();status.textContent='Loading overview…';
+    overview.replaceChildren();shutdown.hidden=true;status.textContent='Loading overview…';
     try{
       const response=await fetch('/api/admin/overview',{method:'POST',credentials:'same-origin',cache:'no-store'});
       if(!response.ok)throw Error();const data=await response.json();
@@ -25,8 +25,14 @@
       add('h2','Optional feedback',overview);
       add('p','Responses are voluntary and do not represent overall user satisfaction.',overview);
       for(const key of ['usefulness','relevance','novelty','feasibility','actionability']){const f=data.feedback[key];if(f)row(overview,key,`${f.responses} responses / ${f.eligible} eligible; ${f.missing} missing`);}
-      row(overview,'Cases open or under review',data.open_investigations);status.textContent='Overview updated.';
+      row(overview,'Cases open or under review',data.open_investigations);shutdown.hidden=false;shutdown.disabled=!s.discovery_enabled;status.textContent='Overview updated.';
     }catch(_){status.textContent='Administration is unavailable. Sign in with the configured owner account and try again.';}
   }
+  shutdown.onclick=async()=>{
+    if(!window.confirm('Stop new discovery stages? Already incurred charges cannot be cancelled.'))return;
+    shutdown.disabled=true;
+    try{const response=await fetch('/api/admin/shutdown',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error();await load();}
+    catch(_){status.textContent='Shutdown could not be confirmed. Refresh and retry.';shutdown.disabled=false;}
+  };
   document.querySelector('#admin-refresh').onclick=load;load();
 })();

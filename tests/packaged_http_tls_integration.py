@@ -97,6 +97,19 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],429)
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())},'invalid-token')[0],503)
             self.assertEqual(calls,['model','search','model'])
+            self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
+            self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('select whatnext_private.admin_shutdown(%s)',(str(uuid.uuid4()),))
+            with psycopg.connect(DSN,sslmode='verify-full',autocommit=True) as conn:
+                self.assertTrue(conn.execute('select discovery_enabled from whatnext_private.beta_settings').fetchone()[0])
+                conn.execute("insert into whatnext_private.http_rate_windows(route,window_start,uses) values('admission',date_trunc('minute',clock_timestamp()),60) on conflict(route,window_start) do update set uses=60")
+            self.assertEqual(post('admin_shutdown',None),(200,{'changed':True}))
+            self.assertEqual(post('admin_shutdown',None),(200,{'changed':False}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='discovery_shutdown'",(self.user,)).fetchone()[0],1)
+                self.assertFalse(conn.execute('select discovery_enabled from whatnext_private.beta_settings').fetchone()[0])
 
 
 if __name__=='__main__': unittest.main(verbosity=2)
