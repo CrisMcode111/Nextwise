@@ -76,8 +76,10 @@ class PackagedHTTPTests(unittest.TestCase):
             status,result=post('discover',request)
             self.assertEqual(status,200); self.assertEqual(calls,['model','search','model'])
             feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
-                      'event_type':'reason','evaluation':'valuable','idempotency_key':str(uuid.uuid4())}
+                      'event_type':'reason','evaluation':'insufficient_evidence','idempotency_key':str(uuid.uuid4())}
             self.assertEqual(post('feedback',feedback)[0],200)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.investigation_cases c join whatnext_private.case_feedback_refs r on r.case_id=c.id join whatnext_private.feedback_events f on f.id=r.feedback_id where c.trigger_code=%s and f.discovery_id=%s",('insufficient_evidence',result['discovery_id'])).fetchone()[0],1)
             self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())},'fixture-other')[0],400)
             self.assertEqual(post('discover',request)[0],409)
             self.assertEqual(post('discover',{**request,'project':'A different synthetic project requires scheduling.'})[0],409)
