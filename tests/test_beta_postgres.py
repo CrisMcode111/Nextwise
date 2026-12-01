@@ -4,14 +4,23 @@ Run with NEXTWISE_BETA_TEST_CONTAINER naming a disposable container. The test
 creates and destroys a dedicated database inside that container.
 """
 import concurrent.futures
+import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import unittest
 import uuid
 
 CONTAINER = os.environ.get('NEXTWISE_BETA_TEST_CONTAINER')
 MIGRATIONS = sorted((Path(__file__).resolve().parents[1] / 'supabase/migrations').glob('*.sql'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'deploy/vercel_demo'))
+import beta_workflow
+import beta_ledger
+import beta_identity
+import online
+import httpx
 
 
 @unittest.skipUnless(CONTAINER, 'requires an explicitly named disposable PostgreSQL container')
@@ -169,3 +178,65 @@ class BetaPostgresTests(unittest.TestCase):
              or (select count(*) from whatnext_private.feedback_events where discovery_id=d) <> 2 then raise exception 'current/history'; end if;
         end $$;
         """)
+
+    def test_vertical_flow_with_verified_auth_boundary_and_real_ledger(self):
+        # This test-only adapter transports fixed, validated fixtures through
+        # psql inside the isolated container; production uses the parameterized
+        # psycopg adapter. No test authentication route is added to the app.
+        test = self
+        class TestLedger(beta_ledger.Ledger):
+            def __init__(self): pass
+            def _call(self, sql, args):
+                def literal(value):
+                    if value is None: return 'null'
+                    if isinstance(value,bytes): return "decode('%s','hex')" % value.hex()
+                    if isinstance(value,list): return 'array['+','.join(literal(x) for x in value)+']::text[]'
+                    value=str(value)
+                    if not re.fullmatch(r'[a-zA-Z0-9_-]+',value): raise AssertionError('unsafe fixture')
+                    return "'%s'" % value
+                for arg in args: sql=sql.replace('%s',literal(arg),1)
+                output=test.sql(sql).stdout.strip()
+                values=output.split('|')
+                def convert(value):
+                    if value=='': return None
+                    if value=='t': return True
+                    if value=='f': return False
+                    if value.startswith('{') and value.endswith('}'): return value[1:-1].split(',') if value!='{}' else []
+                    return value
+                return tuple(convert(value) for value in values)
+        user=str(uuid.uuid4()); key=str(uuid.uuid4())
+        self.sql("insert into auth.users(id) values ('%s')" % user)
+        self.sql('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=40, global_daily=40')
+        auth={'id':user,'email_confirmed_at':'2026-01-01T00:00:00Z',
+              'identities':[{'provider':'google','identity_data':{'email_verified':True}}]}
+        transport=httpx.MockTransport(lambda request:httpx.Response(200,json=auth))
+        def verify(token): return beta_identity.verified_google_user('https://project.supabase.co','fixture-key',token,transport=transport)
+        quote='The synthetic scheduling service supports appointment reminders for clinics.'
+        calls=[]
+        def model(prompt,schema,timeout):
+            calls.append('model')
+            if schema is online.PLAN: return {'understanding':'Synthetic project','clarifications':[],'queries':['recent synthetic scheduling research']}
+            item={name:'Unknown' for name in online.ITEM['properties']}
+            item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
+                        novelty_status='novelty_unverified',source_id='1',source_quote=quote)
+            return {'recommendations':[item]}
+        def search(query,timeout):
+            calls.append('search'); return {'results':[{'url':'https://example.com/evidence','content':quote}]}
+        ledger=TestLedger()
+        args=dict(access_token='fixture',request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':key},
+                  identity=verify,ledger=ledger,model=model,search=search,digest_key=b'x'*32,engine_version='fixture')
+        result=beta_workflow.execute(**args)
+        discovery=result['discovery_id']; ref=result['recommendations'][0]['recommendation_id']
+        self.assertEqual(calls,['model','search','model'])
+        event=ledger.feedback(user,discovery,ref,'reason','valuable',None,str(uuid.uuid4()))
+        self.assertTrue(event)
+        self.assertIsNone(ledger.feedback(str(uuid.uuid4()),discovery,ref,'reason','valuable',None,str(uuid.uuid4())))
+        self.assertIsNone(ledger.feedback(user,discovery,str(uuid.uuid4()),'reason','valuable',None,str(uuid.uuid4())))
+        with self.assertRaises(beta_workflow.Rejected): beta_workflow.execute(**args)
+        invalid_transport=httpx.MockTransport(lambda request:httpx.Response(401,json={}))
+        invalid_args={**args,'identity':lambda token:beta_identity.verified_google_user('https://project.supabase.co','fixture-key',token,transport=invalid_transport)}
+        with self.assertRaises(beta_workflow.Rejected): beta_workflow.execute(**invalid_args)
+        exhausted_args={**args,'request':{**args['request'],'idempotency_key':str(uuid.uuid4())}}
+        with self.assertRaisesRegex(beta_workflow.Rejected,'quota_exhausted'): beta_workflow.execute(**exhausted_args)
+        self.assertEqual(calls,['model','search','model'])
+        self.assertEqual(self.sql("select state||'|'||usage_status from whatnext_private.discoveries where id='%s'" % discovery).stdout.strip(),'completed|uncertain')
