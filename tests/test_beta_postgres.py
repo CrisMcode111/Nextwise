@@ -215,6 +215,34 @@ class BetaPostgresTests(unittest.TestCase):
         end $$;
         """)
 
+    def test_shutdown_stops_each_provider_stage(self):
+        self.sql("""
+        do $$
+        declare u uuid := gen_random_uuid(); d uuid; a uuid; l uuid := gen_random_uuid();
+        begin
+          insert into auth.users(id) values(u);
+          update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true,
+            financial_exposure_accepted=true, max_admitted=100, user_daily=100,user_monthly=100,
+            global_daily=1000,global_monthly=1000;
+          perform whatnext_private.admit(u);
+          select discovery_id,attempt_id into d,a from whatnext_private.reserve(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),'test','en');
+          if not whatnext_private.claim_attempt(u,d,a,l) then raise exception 'claim failed'; end if;
+          update whatnext_private.beta_settings set discovery_enabled=false;
+          if whatnext_private.consume_stage(u,d,a,l,'planning') then raise exception 'planning passed shutdown'; end if;
+          update whatnext_private.beta_settings set discovery_enabled=true;
+          if not whatnext_private.consume_stage(u,d,a,l,'planning') then raise exception 'planning failed'; end if;
+          update whatnext_private.beta_settings set financial_exposure_accepted=false;
+          if whatnext_private.consume_stage(u,d,a,l,'search') then raise exception 'search passed shutdown'; end if;
+          update whatnext_private.beta_settings set financial_exposure_accepted=true;
+          if not whatnext_private.consume_stage(u,d,a,l,'search') then raise exception 'search failed'; end if;
+          update whatnext_private.beta_settings set discovery_enabled=false;
+          if whatnext_private.consume_stage(u,d,a,l,'assessment') then raise exception 'assessment passed shutdown'; end if;
+          if not exists(select 1 from whatnext_private.discoveries where id=d and planning_calls=1 and search_calls=1 and assessment_calls=0) then
+            raise exception 'blocked stage changed accounting';
+          end if;
+        end $$;
+        """)
+
     def test_feedback_ownership_and_current_values(self):
         self.sql("""
         do $$
