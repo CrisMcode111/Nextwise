@@ -131,7 +131,13 @@ class PackagedHTTPTests(unittest.TestCase):
             change={'user_id':self.user,'expected':'admitted','state':'suspended'}
             self.assertEqual(post('admin_user_state',change,'fixture-other')[0],403)
             self.assertEqual(post('admin_user_state',change,origin='https://attacker.example')[0],403)
-            self.assertEqual(post('admin_user_state',change),(200,{'updated':True}))
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('select whatnext_private.admin_set_user_state(%s,%s,%s,%s)',
+                                 (str(uuid.uuid4()),self.user,'admitted','suspended'))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(lambda _:post('admin_user_state',change)[0],range(2)))
+            self.assertEqual(sorted(outcomes),[200,409])
             self.assertEqual(post('admin_user_state',change)[0],409)
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],403)
             self.assertEqual(calls,['model','search','model'])

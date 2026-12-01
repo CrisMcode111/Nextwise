@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
+            elif self.path=='/api/admin/users': value={'users':[{'user_id':USER,'status':'admitted'}]}
+            elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
                 release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
                                        {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
@@ -89,6 +91,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les utilisateurs').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('%s')"%USER):break
+            time.sleep(.1)
+        assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Suspendre')")
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:
