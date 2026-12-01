@@ -150,11 +150,15 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Request origin is not allowed.'}); return
             length=int(self.headers.get('Content-Length','0'))
             values=None
-            if route=='admin_limits':
+            if route in ('admin_limits','admin_user_state'):
                 if not 0<length<=1024 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
                 values=json.loads(self.rfile.read(length).decode('utf-8'))
-                limits={'version':9223372036854775807,'max_admitted':10000,'user_daily':10000,'user_monthly':10000,'global_daily':100000,'global_monthly':100000}
-                if not isinstance(values,dict) or set(values)!=set(limits) or any(type(values[k]) is not int or not 0<=values[k]<=v for k,v in limits.items()): raise ValueError()
+                if route=='admin_limits':
+                    limits={'version':9223372036854775807,'max_admitted':10000,'user_daily':10000,'user_monthly':10000,'global_daily':100000,'global_monthly':100000}
+                    if not isinstance(values,dict) or set(values)!=set(limits) or any(type(values[k]) is not int or not 0<=values[k]<=v for k,v in limits.items()): raise ValueError()
+                else:
+                    if not isinstance(values,dict) or set(values)!={'user_id','expected','state'} or values['expected'] not in ('waiting','admitted','suspended','revoked') or values['state'] not in ('waiting','suspended','revoked'): raise ValueError()
+                    values['user_id']=str(uuid.UUID(values['user_id']))
             elif length!=0: raise ValueError()
             owner=uuid.UUID(os.environ['NEXTWISE_BETA_OWNER_USER_ID'])
             ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
@@ -169,6 +173,12 @@ class handler(BaseHTTPRequestHandler):
             if route=='admin_limits':
                 if not ledger.admin_update_limits(str(user),values):
                     self.respond(409,{'message':'Settings changed. Refresh and retry.'}); return
+                self.respond(200,{'updated':True}); return
+            if route=='admin_users':
+                self.respond(200,{'users':ledger.admin_users(),'limit':200}); return
+            if route=='admin_user_state':
+                if not ledger.admin_set_user_state(str(user),values['user_id'],values['expected'],values['state']):
+                    self.respond(409,{'message':'User state changed. Refresh and retry.'}); return
                 self.respond(200,{'updated':True}); return
             self.respond(200,ledger.admin_overview())
         except (ValueError,TypeError,KeyError):
@@ -211,7 +221,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits'):
+        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return

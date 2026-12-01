@@ -30,7 +30,11 @@
     'Update limits':'Modifier les limites','Save limits':'Enregistrer les limites',
     'Limits must be whole numbers within the indicated ranges.':'Les limites doivent être des nombres entiers dans les plages indiquées.',
     'Limits could not be saved. Refresh and retry.':'Les limites n’ont pas pu être enregistrées. Actualisez et réessayez.',
-    'Reducing capacity does not automatically remove admitted users.':'Réduire la capacité ne retire pas automatiquement les utilisateurs admis.'};
+    'Reducing capacity does not automatically remove admitted users.':'Réduire la capacité ne retire pas automatiquement les utilisateurs admis.',
+    'User access':'Accès des utilisateurs','Load users':'Charger les utilisateurs','Showing up to 200 users, oldest queue entries first.':'Affichage de 200 utilisateurs au maximum, par ordre d’arrivée.',
+    'Suspend':'Suspendre','Revoke':'Révoquer','Return to queue':'Remettre en attente',
+    'Restored users return to the queue; admission still follows capacity and queue order.':'Les utilisateurs rétablis retournent en attente ; l’admission respecte toujours la capacité et l’ordre de la file.',
+    'Users could not be loaded.':'Impossible de charger les utilisateurs.','User state could not be changed. Refresh and retry.':'L’état de l’utilisateur n’a pas pu être modifié. Actualisez et réessayez.'};
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -68,6 +72,28 @@
       };
       add('h2','Access and usage',overview);
       for(const key of ['admitted','waiting','suspended','revoked'])row(overview,key,data.users?.[key]||0);
+      add('h3','User access',overview);add('p','Restored users return to the queue; admission still follows capacity and queue order.',overview);
+      const users=add('div','',overview),showUsers=add('button','Load users',overview);showUsers.type='button';showUsers.className='button quiet';
+      showUsers.onclick=async()=>{
+        users.replaceChildren();showUsers.disabled=true;
+        try{
+          const response=await fetch('/api/admin/users',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error();
+          const data=await response.json();if(!Array.isArray(data.users))throw Error();
+          add('p','Showing up to 200 users, oldest queue entries first.',users);
+          for(const user of data.users){
+            const line=add('div','',users);row(line,user.user_id,tr(user.status));
+            for(const [state,label] of [['suspended','Suspend'],['revoked','Revoke'],['waiting','Return to queue']]){
+              if(state===user.status || (state==='waiting'&&!['suspended','revoked'].includes(user.status)))continue;
+              const action=add('button',label,line);action.type='button';action.className='button quiet';
+              action.onclick=async()=>{action.disabled=true;try{
+                const result=await fetch('/api/admin/user-state',{method:'POST',credentials:'same-origin',cache:'no-store',
+                  headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:user.user_id,expected:user.status,state})});
+                if(!result.ok)throw Error();await load();
+              }catch(_){status.textContent=tr('User state could not be changed. Refresh and retry.');action.disabled=false;}};
+            }
+          }
+        }catch(_){status.textContent=tr('Users could not be loaded.');}finally{showUsers.disabled=false;}
+      };
       for(const [label,key] of [['Discoveries today','daily'],['Discoveries this month','monthly'],['Active discoveries','active'],
         ['Interrupted discoveries','interrupted'],['Usage uncertain','uncertain'],['Completed discoveries','completed']])row(overview,label,u[key]);
       add('h2','Recorded cost data',overview);

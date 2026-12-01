@@ -39,6 +39,12 @@ class Ledger:
                           (actor,values['version'],values['max_admitted'],values['user_daily'],values['user_monthly'],
                            values['global_daily'],values['global_monthly']))[0]
 
+    def admin_users(self):
+        return self._call('select whatnext_private.admin_users()', ())[0]
+
+    def admin_set_user_state(self, actor, user, expected, state):
+        return self._call('select whatnext_private.admin_set_user_state(%s,%s,%s,%s)', (actor,user,expected,state))[0]
+
     def reconcile_expired(self):
         return self._call('select whatnext_private.reconcile_expired()', ())[0]
 

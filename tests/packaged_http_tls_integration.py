@@ -124,6 +124,21 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],429)
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())},'invalid-token')[0],503)
             self.assertEqual(calls,['model','search','model'])
+            self.assertEqual(post('admin_users',None,'fixture-other')[0],403)
+            status,users=post('admin_users',None)
+            self.assertEqual(status,200)
+            self.assertTrue(any(item['user_id']==self.user and item['status']=='admitted' for item in users['users']))
+            change={'user_id':self.user,'expected':'admitted','state':'suspended'}
+            self.assertEqual(post('admin_user_state',change,'fixture-other')[0],403)
+            self.assertEqual(post('admin_user_state',change,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_user_state',change),(200,{'updated':True}))
+            self.assertEqual(post('admin_user_state',change)[0],409)
+            self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],403)
+            self.assertEqual(calls,['model','search','model'])
+            self.assertEqual(post('admin_user_state',{'user_id':self.user,'expected':'suspended','state':'waiting'}),(200,{'updated':True}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select status from whatnext_private.beta_users where user_id=%s',(self.user,)).fetchone()[0],'waiting')
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='user_state_changed'",(self.user,)).fetchone()[0],2)
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

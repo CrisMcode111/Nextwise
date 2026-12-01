@@ -78,6 +78,10 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertNotEqual(denied.returncode,0)
         denied=self.sql("set role authenticated; select whatnext_private.admin_update_limits(gen_random_uuid(),1,1,1,1,1,1)",check=False)
         self.assertNotEqual(denied.returncode,0)
+        denied=self.sql("set role authenticated; select whatnext_private.admin_set_user_state(gen_random_uuid(),gen_random_uuid(),'admitted','suspended')",check=False)
+        self.assertNotEqual(denied.returncode,0)
+        denied=self.sql('set role authenticated; select whatnext_private.admin_users()',check=False)
+        self.assertNotEqual(denied.returncode,0)
         allowed=self.sql('set role service_role; select whatnext_private.admin_overview() is not null')
         self.assertEqual(allowed.stdout.strip(),'t')
 
