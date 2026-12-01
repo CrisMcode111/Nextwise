@@ -1,0 +1,94 @@
+"""Offline tests of the packaged session route contract."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+from uuid import uuid4
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))
+import build_online_mvp
+
+
+def test_packaged_auth_routes_enforce_cookie_and_origin():
+    with tempfile.TemporaryDirectory() as temp:
+        bundle=Path(temp)/'bundle'; build_online_mvp.build(bundle)
+        spec=importlib.util.spec_from_file_location('packaged_beta_api',bundle/'api/index.py')
+        api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+        class Ledger:
+            def __init__(self,*args): pass
+            def http_allowance(self,route): return True
+        env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
+             'NEXTWISE_AUTH_PUBLISHABLE_KEY':'public','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
+             'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':'fixture'}
+        def dispatch(method,path,headers):
+            class Connection:
+                def __init__(self): self.output=bytearray()
+                def makefile(self,*args):
+                    lines=[f'{method} {path} HTTP/1.1','Host: beta.example','Connection: close']
+                    lines += [f'{k}: {v}' for k,v in headers.items()]
+                    return io.BytesIO(('\r\n'.join(lines)+'\r\n\r\n').encode())
+                def sendall(self,data): self.output.extend(data)
+            connection=Connection();api.handler(connection,('127.0.0.1',0),SimpleNamespace(server_port=80))
+            head,body=bytes(connection.output).split(b'\r\n\r\n',1)
+            return int(head.split()[1]),head.decode(),json.loads(body)
+        with patch.dict('os.environ',env),patch.object(api.beta_ledger,'Ledger',Ledger):
+            status,_,_=dispatch('POST','/api/index?route=auth_start',{'Origin':'https://evil.example','Sec-Fetch-Site':'cross-site'})
+            assert status==403
+            status,head,body=dispatch('POST','/api/index?route=auth_start',{'Origin':'https://beta.example','Sec-Fetch-Site':'same-origin'})
+            assert status==200 and body['authorization_url'].startswith('https://project.supabase.co/auth/v1/authorize?')
+            assert '__Host-wn-pkce=' in head and 'Secure; HttpOnly; SameSite=Lax' in head
+            status,_,_=dispatch('GET','/api/index?route=auth_callback&code=not-a-uuid',{'Cookie':'__Host-wn-pkce=fixture'})
+            assert status==401
+            with patch.object(api.beta_http.beta_auth,'exchange',return_value=('access.fixture','refresh.fixture')), \
+                 patch.object(api.beta_http.beta_identity,'verified_google_user',return_value='fixture'):
+                status,head,body=dispatch('GET','/api/index?route=auth_callback&code=00000000-0000-0000-0000-000000000001',{'Cookie':'__Host-wn-pkce=fixture'})
+                assert status==303 and 'Location: /' in head and '__Host-wn-access=access.fixture' in head
+                assert 'access.fixture' not in json.dumps(body)
+            origin={'Origin':'https://beta.example','Sec-Fetch-Site':'same-origin'}
+            with patch.object(api.beta_http.beta_auth,'refresh',return_value=('new.access','new.refresh')), \
+                 patch.object(api.beta_http.beta_identity,'verified_google_user',return_value='fixture'):
+                status,head,body=dispatch('POST','/api/index?route=auth_refresh',{**origin,'Cookie':'__Host-wn-refresh=old.refresh'})
+                assert status==200 and '__Host-wn-refresh=new.refresh' in head and body=={'authenticated':True}
+            with patch.object(api.beta_http.beta_auth,'logout',return_value=None):
+                status,head,body=dispatch('POST','/api/index?route=auth_logout',{**origin,'Cookie':'__Host-wn-access=old.access'})
+                assert status==200 and 'Max-Age=0' in head and body=={'authenticated':False}
+            class Denied(Ledger):
+                def http_allowance(self,route): return False
+            with patch.object(api.beta_ledger,'Ledger',Denied):
+                status,_,_=dispatch('POST','/api/index?route=auth_start',origin)
+                assert status==429
+        with patch.dict('os.environ',{'NEXTWISE_BETA_AUTH_ENABLED':'0'}):
+            status,_,_=dispatch('POST','/api/index?route=auth_start',{})
+            assert status==503
+
+
+def test_packaged_discovery_rejects_missing_session_without_provider_calls():
+    with tempfile.TemporaryDirectory() as temp:
+        bundle=Path(temp)/'bundle'; build_online_mvp.build(bundle)
+        spec=importlib.util.spec_from_file_location('packaged_beta_discovery',bundle/'api/index.py')
+        api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+        class Ledger:
+            def __init__(self,*args): pass
+            def http_allowance(self,route): return True
+        data=json.dumps({'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid4())}).encode()
+        class Connection:
+            def __init__(self): self.output=bytearray()
+            def makefile(self,*args):
+                lines=['POST /api/index?route=discover HTTP/1.1','Host: beta.example','Connection: close',
+                       'Origin: https://beta.example','Sec-Fetch-Site: same-origin','Content-Type: application/json',
+                       f'Content-Length: {len(data)}']
+                return io.BytesIO(('\r\n'.join(lines)+'\r\n\r\n').encode()+data)
+            def sendall(self,data): self.output.extend(data)
+        env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1',
+             'NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
+             'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':'fixture'}
+        conn=Connection()
+        with patch.dict('os.environ',env),patch.object(api.beta_ledger,'Ledger',Ledger), \
+             patch.object(api.online,'post_json',side_effect=AssertionError('paid call forbidden')):
+            api.handler(conn,('127.0.0.1',0),SimpleNamespace(server_port=80))
+        assert int(bytes(conn.output).split()[1])==400

@@ -15,25 +15,103 @@ from urllib.parse import urlsplit,parse_qs
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
 import online
 import github_ingestion
+import beta_http
+import beta_ledger
+import beta_cookies
+import beta_identity
+import beta_workflow
 
 
 class handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
-    def respond(self,status,value):
+    def respond(self,status,value,extra_headers=()):
         raw=json.dumps(value,ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         for key,val in {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
-                        'X-Content-Type-Options':'nosniff','Content-Length':str(len(raw))}.items(): self.send_header(key,val)
+                        'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Length':str(len(raw))}.items(): self.send_header(key,val)
+        for key,val in extra_headers: self.send_header(key,val)
         self.end_headers(); self.wfile.write(raw)
     def do_GET(self):
+        query=parse_qs(urlsplit(self.path).query)
+        if query.get('route')==['auth_callback']:
+            self.auth_route('auth_callback',query); return
         self.respond(200,{'mode':'online','configured':self.is_isolated_dev() and all(os.environ.get(k) for k in
             ('NEXTWISE_ACCESS_TOKEN','OPENAI_API_KEY','TAVILY_API_KEY'))})
+    def auth_route(self,route,query):
+        if os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
+            self.respond(503,{'message':'Authentication is unavailable.'}); return
+        try:
+            config={'auth_url':os.environ['NEXTWISE_AUTH_URL'],'key':os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],
+                    'callback':os.environ['NEXTWISE_AUTH_CALLBACK'],
+                    'allowlist':set(os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(','))}
+            ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
+            status,body,headers=beta_http.handle(route,self.command,self.headers,query,config,ledger)
+            self.respond(status,body,headers)
+        except Exception:
+            self.respond(503,{'message':'Authentication is unavailable.'})
+    def beta_discovery(self,route):
+        if os.environ.get('NEXTWISE_BETA_DISCOVERY_ENABLED')!='1' or os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
+            self.respond(503,{'message':'Controlled beta discovery is unavailable.'}); return
+        try:
+            callback=os.environ['NEXTWISE_AUTH_CALLBACK']
+            if callback not in os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(',') or not beta_cookies.check_origin(
+                    self.headers.get('Origin'),callback,self.headers.get('Sec-Fetch-Site')):
+                self.respond(403,{'message':'Request origin is not allowed.'}); return
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<=20000 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
+            data=json.loads(self.rfile.read(length).decode('utf-8'))
+            if not isinstance(data,dict): raise ValueError()
+            ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
+            if not ledger.http_allowance(route):
+                self.respond(429,{'message':'Please try again later.'}); return
+            access=beta_cookies.read(self.headers.get('Cookie',''),'access')
+            def identify(token):
+                return beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token)
+            if route=='feedback':
+                if set(data)-{'discovery_id','recommendation_id','event_type','evaluation','comment','idempotency_key'}: raise ValueError()
+                user=identify(access)
+                event=ledger.feedback(user,data['discovery_id'],data.get('recommendation_id'),data['event_type'],
+                                      data['evaluation'],data.get('comment'),data['idempotency_key'])
+                if not event: self.respond(400,{'message':'Feedback could not be accepted.'}); return
+                self.respond(200,{'event_id':str(event)}); return
+            digest_key=os.environ['NEXTWISE_DIGEST_KEY'].encode('utf-8')
+            openai_key=os.environ['OPENAI_API_KEY']; tavily_key=os.environ['TAVILY_API_KEY']
+            if not openai_key or not tavily_key: raise ValueError()
+            def model(prompt,schema,timeout): return online.openai(prompt,schema,openai_key,timeout)
+            search_count=0
+            def search(query,timeout):
+                nonlocal search_count
+                search_count+=1
+                options={'query':query,'search_depth':'basic','max_results':5,'auto_parameters':False,
+                         'include_answer':False,'include_raw_content':False,'include_published_date':True}
+                if search_count<=2: options['start_date']=(date.today()-timedelta(days=90)).isoformat()
+                return online.post_json('https://api.tavily.com/search',tavily_key,options,timeout)
+            result=beta_workflow.execute(access_token=access,request=data,identity=identify,ledger=ledger,model=model,search=search,
+                                         digest_key=digest_key,engine_version='e507f1d-beta-1')
+            if not result['clarifications']:
+                from datetime import datetime,timezone
+                result['completed_at']=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
+            self.respond(200,result)
+        except beta_workflow.Rejected as exc:
+            reason=str(exc)
+            status=429 if reason=='quota_exhausted' else 403 if reason in ('waiting','suspended','revoked','not_admitted') else 409 if reason in ('active','existing','idempotency_conflict','continuation_unavailable') else 503
+            self.respond(status,{'message':'Discovery is unavailable.','reason':reason})
+        except (ValueError,TypeError,KeyError):
+            self.respond(400,{'message':'The request could not be accepted.'})
+        except Exception:
+            self.respond(503,{'message':'Discovery is unavailable.'})
     @staticmethod
     def is_isolated_dev():
         # The legacy shared code has no admission or quota ledger. It is never a
         # public-beta authorization mechanism and cannot run in Vercel deployments.
         return os.environ.get('NEXTWISE_ISOLATED_DEV_MODE')=='1' and not os.environ.get('VERCEL') and not os.environ.get('VERCEL_ENV')
     def do_POST(self):
+        query=parse_qs(urlsplit(self.path).query)
+        routes=query.get('route',[])
+        if len(routes)==1 and routes[0] in ('auth_start','auth_refresh','auth_logout'):
+            self.auth_route(routes[0],query); return
+        if len(routes)==1 and routes[0] in ('discover','feedback') and not self.is_isolated_dev():
+            self.beta_discovery(routes[0]); return
         if not self.is_isolated_dev():
             self.respond(503,{'message':'Controlled beta discovery is not configured.'}); return
         expected=os.environ.get('NEXTWISE_ACCESS_TOKEN','')

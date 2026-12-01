@@ -62,6 +62,19 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertEqual(result, 'disabled')
         self.sql("delete from whatnext_private.beta_users where user_id='%s'; delete from auth.users where id='%s'; update whatnext_private.beta_settings set discovery_enabled=false" % (u,u))
 
+    def test_http_global_rate_limit_and_privileges(self):
+        self.sql("""
+        do $$ begin
+          for n in 1..60 loop
+            if not whatnext_private.take_http_allowance('auth_start') then raise exception 'early rate limit'; end if;
+          end loop;
+          if whatnext_private.take_http_allowance('auth_start') then raise exception 'limit exceeded'; end if;
+          if whatnext_private.take_http_allowance('unknown') then raise exception 'unknown route'; end if;
+        end $$;
+        """)
+        denied=self.sql("set role authenticated; select whatnext_private.take_http_allowance('auth_start')",check=False)
+        self.assertNotEqual(denied.returncode,0)
+
     def test_concurrent_admission_reservation_and_permissions(self):
         users = [str(uuid.uuid4()) for _ in range(8)]
         self.sql("insert into auth.users(id) values " + ','.join("('%s')" % u for u in users))

@@ -63,3 +63,18 @@ def exchange(auth_url,public_key,code,verifier,*,transport=None):
 def refresh(auth_url,public_key,refresh_token,*,transport=None):
     if not isinstance(refresh_token,str) or not 1<=len(refresh_token)<=8192: raise AuthError('invalid_session')
     return _token(auth_url,public_key,'refresh_token',{'refresh_token':refresh_token},transport)
+
+
+def logout(auth_url,public_key,access_token,*,transport=None):
+    parsed=_origin(auth_url)
+    if parsed.path not in ('','/') or not isinstance(public_key,str) or not public_key:
+        raise AuthError('invalid_configuration')
+    if not isinstance(access_token,str) or not 1<=len(access_token)<=8192:
+        raise AuthError('invalid_session')
+    try:
+        with httpx.Client(timeout=5,trust_env=False,follow_redirects=False,transport=transport) as client:
+            response=client.post(auth_url.rstrip('/')+'/auth/v1/logout',params={'scope':'local'},
+                                 headers={'apikey':public_key,'Authorization':'Bearer '+access_token})
+        if response.status_code!=204: raise AuthError('logout_failed')
+    except AuthError: raise
+    except httpx.HTTPError: raise AuthError('logout_failed') from None

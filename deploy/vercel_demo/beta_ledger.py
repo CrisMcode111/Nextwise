@@ -23,6 +23,9 @@ class Ledger:
     def admit(self, user):
         return self._call('select whatnext_private.admit(%s)', (user,))[0]
 
+    def http_allowance(self, route):
+        return self._call('select whatnext_private.take_http_allowance(%s)', (route,))[0]
+
     def reserve(self, user, key, digest, engine, language):
         return self._call('select result, discovery_id, attempt_id from whatnext_private.reserve(%s,%s,%s,%s,%s)',
                           (user,key,digest,engine,language))

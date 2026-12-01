@@ -1,0 +1,89 @@
+"""Disposable PostgreSQL, actual packaged HTTP handler, simulated providers."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import uuid
+
+import httpx
+import psycopg
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))
+import build_online_mvp
+DSN='host=beta-db dbname=postgres user=postgres sslrootcert=/cert/server.crt application_name=whatnext_http_test'
+
+
+class PackagedHTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.user=str(uuid.uuid4());cls.other=str(uuid.uuid4())
+        with psycopg.connect(DSN,sslmode='verify-full',autocommit=True) as conn:
+            conn.execute('create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key)')
+            for path in sorted((ROOT/'supabase/migrations').glob('*.sql')): conn.execute(path.read_text(encoding='utf-8'),prepare=False)
+            conn.execute('insert into auth.users(id) values(%s),(%s)',(cls.user,cls.other))
+            conn.execute('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true')
+        cls.temp=tempfile.TemporaryDirectory();cls.addClassCleanup(cls.temp.cleanup)
+        bundle=Path(cls.temp.name)/'bundle';build_online_mvp.build(bundle)
+        spec=importlib.util.spec_from_file_location('packaged_http_api',bundle/'api/index.py')
+        cls.api=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.api)
+        cls.server=ThreadingHTTPServer(('127.0.0.1',0),cls.api.handler)
+        cls.worker=threading.Thread(target=cls.server.serve_forever,daemon=True);cls.worker.start()
+        cls.addClassCleanup(cls.server.server_close);cls.addClassCleanup(cls.server.shutdown)
+
+    def test_complete_packaged_http_workflow(self):
+        api=self.api; calls=[]
+        original_verify=api.beta_identity.verified_google_user
+        def verify(url,key,token):
+            uid=self.user if token=='fixture-user' else self.other
+            data={'id':uid,'email_confirmed_at':'2026-01-01T00:00:00Z',
+                  'identities':[{'provider':'google','identity_data':{'email_verified':True}}]}
+            return original_verify(url,key,token,transport=httpx.MockTransport(
+                lambda request:httpx.Response(200 if token in ('fixture-user','fixture-other') else 401,json=data)))
+        quote='The synthetic scheduling service supports appointment reminders for clinics.'
+        def provider(url,token,body,timeout):
+            if 'tavily' in url:
+                calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':quote}]}
+            calls.append('model');schema=body['text']['format']['schema']
+            if schema is api.online.PLAN: value={'understanding':'Synthetic project','clarifications':[],'queries':['recent synthetic scheduling research']}
+            else:
+                item={name:'Unknown' for name in api.online.ITEM['properties']}
+                item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
+                            novelty_status='novelty_unverified',source_id='1',source_quote=quote)
+                value={'recommendations':[item]}
+            return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
+        env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
+             'NEXTWISE_AUTH_PUBLISHABLE_KEY':'fixture','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
+             'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':DSN,
+             'NEXTWISE_DIGEST_KEY':'x'*32,'OPENAI_API_KEY':'fixture','TAVILY_API_KEY':'fixture','VERCEL':'1'}
+        def post(route,body,token='fixture-user'):
+            request=Request('http://127.0.0.1:%s/api/index?route=%s' % (self.server.server_port,route),
+                data=json.dumps(body).encode(),headers={'Origin':'https://beta.example','Sec-Fetch-Site':'same-origin',
+                'Content-Type':'application/json','Cookie':'__Host-wn-access='+token},method='POST')
+            try:
+                with urlopen(request,timeout=10) as response: return response.status,json.load(response)
+            except HTTPError as exc: return exc.code,json.load(exc)
+        with patch.dict(os.environ,env),patch.object(api.beta_identity,'verified_google_user',side_effect=verify),patch.object(api.online,'post_json',side_effect=provider):
+            request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid.uuid4())}
+            status,result=post('discover',request)
+            self.assertEqual(status,200); self.assertEqual(calls,['model','search','model'])
+            feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
+                      'event_type':'reason','evaluation':'valuable','idempotency_key':str(uuid.uuid4())}
+            self.assertEqual(post('feedback',feedback)[0],200)
+            self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())},'fixture-other')[0],400)
+            self.assertEqual(post('discover',request)[0],409)
+            self.assertEqual(post('discover',{**request,'project':'A different synthetic project requires scheduling.'})[0],409)
+            self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],429)
+            self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())},'invalid-token')[0],503)
+            self.assertEqual(calls,['model','search','model'])
+
+
+if __name__=='__main__': unittest.main(verbosity=2)

@@ -6,7 +6,7 @@ import build_vercel_demo as base
 
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
-                          'lib/beta_ledger.py','lib/beta_workflow.py','requirements.txt'}
+                          'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -24,7 +24,12 @@ def build(output=ROOT/'.nextwise-online-mvp'):
     config['functions']['api/index.py']['maxDuration']=150
     config['rewrites']=[{'source':'/','destination':'/index.html'},
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
-                        {'source':'/api/github','destination':'/api/index?route=github'}]
+                        {'source':'/api/feedback','destination':'/api/index?route=feedback'},
+                        {'source':'/api/github','destination':'/api/index?route=github'},
+                        {'source':'/api/auth/start','destination':'/api/index?route=auth_start'},
+                        {'source':'/api/auth/callback','destination':'/api/index?route=auth_callback'},
+                        {'source':'/api/auth/refresh','destination':'/api/index?route=auth_refresh'},
+                        {'source':'/api/auth/logout','destination':'/api/index?route=auth_logout'}]
     files.update({'vercel.json':(json.dumps(config,indent=2)+'\n').encode(),
         'requirements.txt':b'httpx==0.28.1\npsycopg[binary]==3.3.9\n',
         'api/index.py':(ROOT/'deploy/vercel_demo/online_api.py').read_bytes(),
@@ -34,6 +39,8 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         'lib/beta_identity.py':(ROOT/'deploy/vercel_demo/beta_identity.py').read_bytes(),
         'lib/beta_ledger.py':(ROOT/'deploy/vercel_demo/beta_ledger.py').read_bytes(),
         'lib/beta_workflow.py':(ROOT/'deploy/vercel_demo/beta_workflow.py').read_bytes(),
+        'lib/beta_cookies.py':(ROOT/'deploy/vercel_demo/beta_cookies.py').read_bytes(),
+        'lib/beta_http.py':(ROOT/'deploy/vercel_demo/beta_http.py').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),
         'public/demo.js':(ROOT/'deploy/vercel_demo/online.js').read_bytes()})
     assert set(files)==EXPECTED
