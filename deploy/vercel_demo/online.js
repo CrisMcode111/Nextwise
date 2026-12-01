@@ -8,7 +8,7 @@ const fields=['innovation','project_area','improvement','relevance','feasibility
 const clone=value=>JSON.parse(JSON.stringify(value));
 const stamp=()=>new Date().toISOString();
 const utcTime=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v))?v:'';
-const localTime=v=>new Date(v).toLocaleString(undefined,{dateStyle:'long',timeStyle:'short'});
+const localTime=v=>new Date(v).toLocaleString(window.NEXTWISE_LANGUAGE||undefined,{dateStyle:'long',timeStyle:'short'});
 function newId(){return crypto.randomUUID();}
 function freshProject(description=''){return {id:newId(),description,updatedAt:stamp(),understanding:'',clarifications:[],latest:[],records:[]};}
 function validId(value){return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);}
@@ -148,10 +148,10 @@ function renderCard(r,parent,location){
     const novelty=add('p',noveltyLabels[item.novelty_status]||tr('Novelty not established'),card);novelty.className='meta';
     for(const [label,key] of [[tr('What it could improve'),'improvement'],[tr('How'),'application']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
     const details=add('details','',card);details.className='lens-details';add('summary',tr('View full analysis'),details);
-    add('p',r.discoveredAt?'First discovered: '+localTime(r.discoveredAt):tr('First discovery time unavailable.'),details);
-    if(r.rediscoveredAt)add('p','Current assessment rediscovered: '+localTime(r.rediscoveredAt),details);
+    add('p',r.discoveredAt?tr('First discovered: ')+localTime(r.discoveredAt):tr('First discovery time unavailable.'),details);
+    if(r.rediscoveredAt)add('p',tr('Current assessment rediscovered: ')+localTime(r.rediscoveredAt),details);
     for(const [label,key] of [[tr('Novelty'),'novelty'],[tr('Why it matters'),'relevance'],[tr('How to apply'),'application'],[tr('Why this opportunity'),'comparison'],[tr('Feasibility'),'feasibility'],[tr('Cost'),'cost'],[tr('Integration effort'),'effort'],[tr('Uncertainty'),'uncertainty'],[tr('Next action'),'next_action']])if(item[key]){add('h3',label,details);add('p',item[key],details);}
-    add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':tr('Publication date: not verified.'),details);
+    add('p',item.publication_date?tr('Publication date reported by search provider: ')+item.publication_date+tr(' (not independently verified).'):tr('Publication date: not verified.'),details);
     if(item.source_quote)add('blockquote',item.source_quote,details);safeLink(details,r.id,item.source_title||tr('Source'));
     if(r.decision==='explore'){
       const exploration=add('section','',details);exploration.className='exploration';add('h3',tr('Your investigation'),exploration);
@@ -189,19 +189,19 @@ function render(){
   else if(!active.length)add('p',tr('No active opportunities in the latest discovery.'),recommendations).className='meta';
   for(const r of active)renderCard(r,recommendations,'active');
   const saved=p.records.filter(r=>r.decision!=='dismiss'&&(r.remembered||r.decision==='explore'));
-  add('h3','Saved & exploring ('+saved.length+')',workspace);
-  add('p','Remembered: '+saved.filter(r=>r.remembered).length+' · Exploring: '+saved.filter(r=>r.decision==='explore').length,workspace).className='meta';
+  add('h3',tr('Saved & exploring (')+saved.length+')',workspace);
+  add('p',tr('Remembered: ')+saved.filter(r=>r.remembered).length+tr(' · Exploring: ')+saved.filter(r=>r.decision==='explore').length,workspace).className='meta';
   if(!saved.length)add('p',tr('No saved or exploring opportunities yet.'),workspace).className='meta';
   for(const r of saved)renderCard(r,workspace,'workspace');
   const dismissed=p.records.filter(r=>r.decision==='dismiss');
-  const history=add('details','',workspace);history.className='dismissed-history';add('summary','Dismissed opportunities ('+dismissed.length+')',history);
+  const history=add('details','',workspace);history.className='dismissed-history';add('summary',tr('Dismissed opportunities (')+dismissed.length+')',history);
   if(!dismissed.length)add('p',tr('No dismissed opportunities.'),history).className='meta';
   for(const r of dismissed)renderCard(r,history,'history');
-  if(state.unassigned.length){const old=add('details','',workspace);add('summary','Earlier unassigned history ('+state.unassigned.length+')',old);add('p',tr('These older decisions could not be reliably associated with a project. Their original details are unavailable.'),old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,tr('Source'));}}
+  if(state.unassigned.length){const old=add('details','',workspace);add('summary',tr('Earlier unassigned history (')+state.unassigned.length+')',old);add('p',tr('These older decisions could not be reliably associated with a project. Their original details are unavailable.'),old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,tr('Source'));}}
 }
 project.addEventListener('input',()=>{if(updateDescription(project.value))refreshProjects();});
 $('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){clarificationPending=null;project.value=current().description;status.textContent=tr('Project changed.');render();}else refreshProjects();};
-$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){clarificationPending=null;project.value='';status.textContent=tr('New project created.');render();project.focus();}};
+$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent=tr('This browser workspace holds up to ')+MAX_PROJECTS+tr(' projects.');return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){clarificationPending=null;project.value='';status.textContent=tr('New project created.');render();project.focus();}};
 $('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file||busy||ingesting)return;ingesting=true;$('#discover').disabled=true;refreshProjects();try{if(setProjectText(await readProjectFile(file)))status.textContent=tr('Review the extracted text before discovery.');}catch(error){status.textContent=error.message;}finally{e.target.value='';ingesting=false;$('#discover').disabled=false;refreshProjects();}};
 $('#read-github').onclick=async()=>{if(busy||ingesting)return;ingesting=true;const b=$('#read-github');b.disabled=true;$('#discover').disabled=true;refreshProjects();status.textContent=tr('Reading public repository…');try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);if(setProjectText(data.text))status.textContent=data.notice;}catch(error){status.textContent=error.message||tr('Repository could not be read.');}finally{ingesting=false;b.disabled=false;$('#discover').disabled=false;refreshProjects();}};
 $('#discover').onclick=async()=>{
@@ -215,11 +215,11 @@ $('#discover').onclick=async()=>{
     const answer=$('#clarification-answer')?.value?.trim();if(!answer||answer.length>2000){status.textContent=tr('Enter a clarification of up to 2,000 characters.');return;}
     continuation={discovery_id:clarificationPending.discoveryId,clarification:answer};clarificationPending=null;
   }
-  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;if($('#language-select'))$('#language-select').disabled=true;refreshProjects();status.textContent=tr('Discovery is in progress…');
+  busy=true;b.disabled=true;b.textContent=tr('Discovering opportunities…');$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;if($('#language-select'))$('#language-select').disabled=true;refreshProjects();status.textContent=tr('Discovery is in progress…');
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,language:window.NEXTWISE_LANGUAGE||'en',idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
-    const result=await response.json();if(!response.ok)throw new Error((result.message||tr('Discovery did not complete.'))+(result.request_id?' Reference: '+result.request_id:''));
+    const result=await response.json();if(!response.ok)throw new Error((result.message||tr('Discovery did not complete.'))+(result.request_id?tr(' Reference: ')+result.request_id:''));
     if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error(tr('Discovery returned an invalid result.'));
     if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error(tr('Discovery returned an invalid completion time.'));
     const items=result.recommendations.map(item=>cleanItem({...item,discovery_id:result.discovery_id}));if(items.some(x=>!x))throw Error(tr('Discovery returned an invalid opportunity.'));

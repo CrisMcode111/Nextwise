@@ -42,6 +42,18 @@
   catch(_){language=(navigator.language||'').toLowerCase().startsWith('fr')?'fr':'en';}
   window.NEXTWISE_LANGUAGE=language;document.documentElement.lang=language;
   const workspaceFr={
+    'Discovering opportunities…':'Recherche de pistes…',
+    'First discovered: ':'Première découverte : ',
+    'Current assessment rediscovered: ':'Évaluation actuelle redécouverte : ',
+    'Publication date reported by search provider: ':'Date de publication indiquée par le fournisseur de recherche : ',
+    ' (not independently verified).':' (non vérifiée indépendamment).',
+    'Saved & exploring (':'Enregistrées et en cours d’exploration (',
+    'Remembered: ':'Mémorisées : ',' · Exploring: ':' · En cours d’exploration : ',
+    'Dismissed opportunities (':'Pistes écartées (',
+    'Earlier unassigned history (':'Historique antérieur non attribué (',
+    'This browser workspace holds up to ':'Cet espace de navigateur peut contenir au maximum ',
+    ' projects.':' projets.',
+    ' Reference: ':' Référence : ',
     'Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.':'Le stockage du navigateur est indisponible. Les données existantes sont conservées ; les modifications ne peuvent pas être enregistrées.',
     'Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.':'Impossible de lire l’espace enregistré. Les données existantes sont conservées ; les modifications ne peuvent pas être enregistrées.',
     'Browser storage is unavailable. This change was not saved.':'Le stockage du navigateur est indisponible. Cette modification n’a pas été enregistrée.',
