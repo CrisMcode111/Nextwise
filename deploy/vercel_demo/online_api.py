@@ -120,6 +120,30 @@ class handler(BaseHTTPRequestHandler):
             self.respond(401,{'message':'Authentication is unavailable.'})
         except Exception:
             self.respond(503,{'message':'Admission is unavailable.'})
+    def beta_github(self):
+        if os.environ.get('NEXTWISE_BETA_AUTH_ENABLED')!='1':
+            self.respond(503,{'message':'Repository reading is unavailable.'}); return
+        try:
+            callback=os.environ['NEXTWISE_AUTH_CALLBACK']
+            if callback not in os.environ['NEXTWISE_AUTH_CALLBACK_ALLOWLIST'].split(',') or not beta_cookies.check_origin(
+                    self.headers.get('Origin'),callback,self.headers.get('Sec-Fetch-Site')):
+                self.respond(403,{'message':'Request origin is not allowed.'}); return
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<=4096 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
+            data=json.loads(self.rfile.read(length).decode('utf-8'))
+            if not isinstance(data,dict) or set(data)!={'url'}: raise ValueError()
+            ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
+            if not ledger.http_allowance('github'):
+                self.respond(429,{'message':'Please try again later.'}); return
+            token=beta_cookies.read(self.headers.get('Cookie',''),'access')
+            user=beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token)
+            if ledger.admit(user)!='admitted':
+                self.respond(403,{'message':'Beta access is required.'}); return
+            self.respond(200,github_ingestion.extract(data['url']))
+        except (ValueError,TypeError,KeyError):
+            self.respond(400,{'message':'The public repository could not be read.'})
+        except Exception:
+            self.respond(503,{'message':'Repository reading is unavailable.'})
     @staticmethod
     def is_isolated_dev():
         # The legacy shared code has no admission or quota ledger. It is never a
@@ -132,6 +156,8 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
+        if routes==['github'] and not self.is_isolated_dev():
+            self.beta_github(); return
         if len(routes)==1 and routes[0] in ('discover','feedback') and not self.is_isolated_dev():
             self.beta_discovery(routes[0]); return
         if not self.is_isolated_dev():
@@ -189,7 +215,7 @@ class handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=20000 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
             data=json.loads(self.rfile.read(length).decode('utf-8'))
-            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history','language'}: raise ValueError()
+            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history','language','idempotency_key'}: raise ValueError()
             language=data.get('language','en')
             if language not in ('en','fr'): raise ValueError()
             def model(prompt,schema,timeout):

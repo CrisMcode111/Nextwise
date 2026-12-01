@@ -26,13 +26,13 @@ def test_packaged_auth_routes_enforce_cookie_and_origin():
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
              'NEXTWISE_AUTH_PUBLISHABLE_KEY':'public','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
              'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':'fixture'}
-        def dispatch(method,path,headers):
+        def dispatch(method,path,headers,body=b''):
             class Connection:
                 def __init__(self): self.output=bytearray()
                 def makefile(self,*args):
                     lines=[f'{method} {path} HTTP/1.1','Host: beta.example','Connection: close']
                     lines += [f'{k}: {v}' for k,v in headers.items()]
-                    return io.BytesIO(('\r\n'.join(lines)+'\r\n\r\n').encode())
+                    return io.BytesIO(('\r\n'.join(lines)+'\r\n\r\n').encode()+body)
                 def sendall(self,data): self.output.extend(data)
             connection=Connection();api.handler(connection,('127.0.0.1',0),SimpleNamespace(server_port=80))
             head,body=bytes(connection.output).split(b'\r\n\r\n',1)
@@ -62,6 +62,16 @@ def test_packaged_auth_routes_enforce_cookie_and_origin():
             with patch.object(api.beta_identity,'verified_google_user',return_value=user):
                 status,_,body=dispatch('POST','/api/index?route=admission',{**origin,'Cookie':'__Host-wn-access=old.access'})
                 assert status==200 and body=={'user_id':user,'status':'waiting'}
+            repo=json.dumps({'url':'https://github.com/example/project'}).encode()
+            class Admitted(Ledger):
+                def admit(self,user): return 'admitted'
+            with patch.object(api.beta_ledger,'Ledger',Admitted),patch.object(api.beta_identity,'verified_google_user',return_value=user), \
+                 patch.object(api.github_ingestion,'extract',return_value={'text':'Synthetic','notice':'Fixture'}) as extract:
+                req={**origin,'Content-Type':'application/json','Content-Length':str(len(repo))}
+                status,_,_=dispatch('POST','/api/index?route=github',req,repo)
+                assert status==400 and not extract.called
+                status,_,body=dispatch('POST','/api/index?route=github',{**req,'Cookie':'__Host-wn-access=old.access'},repo)
+                assert status==200 and body['text']=='Synthetic'
             class Denied(Ledger):
                 def http_allowance(self,route): return False
             with patch.object(api.beta_ledger,'Ledger',Denied):

@@ -10,6 +10,7 @@ const elements={};for(const id of ['project-text','status','project-file','githu
 elements['access-code'].value='x'.repeat(32);
 let stored={},request=null,response=payload.result,fail=false,calls=0;
 const context={document:{querySelector:s=>s==='#intelligence-field'?null:elements[s.slice(1)],createElement:t=>new Element(t)},
+  window:{NEXTWISE_WORKSPACE_KEY:'nextwise.online.workspace.v2',NEXTWISE_IMPORT_LEGACY:true},
   crypto,URL,localStorage:{getItem:k=>stored[k]||null,setItem:(k,v)=>{stored[k]=v;}},AbortController,setTimeout,clearTimeout,
   fetch:async(url,options)=>{calls++;request=JSON.parse(options.body);return {ok:!fail,json:async()=>fail?{message:'Synthetic failure'}:response};},readProjectFile:async()=>'',console};
 vm.runInNewContext(fs.readFileSync(payload.script,'utf8'),context);
@@ -36,9 +37,11 @@ elements['project-text'].value='A small clinic needs help with appointment sched
  if(request.history[0].decision!=='remember'||request.history[0].source_url!=='https://example.com/source')throw Error('Decision history not sent');
  const before=JSON.parse(stored['nextwise.online.workspace.v2']).projects[0];
  response={understanding:'Needs clarification',clarifications:['What is the goal?'],recommendations:[]};await elements.discover.onclick();
+ if(!elements['discovery-activity'].hidden)throw Error('Clarification left activity running');
  let after=JSON.parse(stored['nextwise.online.workspace.v2']).projects[0];
  if(after.latestDiscoveryAt!==before.latestDiscoveryAt||after.latest[0]!==before.latest[0])throw Error('Clarification replaced discovery');
  fail=true;await elements.discover.onclick();after=JSON.parse(stored['nextwise.online.workspace.v2']).projects[0];
+ if(!elements['discovery-activity'].hidden)throw Error('Failure left activity running');
  if(after.latestDiscoveryAt!==before.latestDiscoveryAt||after.latest[0]!==before.latest[0])throw Error('Failure replaced discovery');
  fail=false;response={understanding:'No evidence',clarifications:[],recommendations:[],completed_at:'2026-11-30T12:48:00Z'};await elements.discover.onclick();
  after=JSON.parse(stored['nextwise.online.workspace.v2']).projects[0];

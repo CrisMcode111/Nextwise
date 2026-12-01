@@ -1,0 +1,76 @@
+"""Offline Chrome verification of packaged account gate and pending artwork."""
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from functools import partial
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))
+from build_online_mvp import build
+from check_nextwise_browser import Browser
+
+USER='11111111-1111-4111-8111-111111111111'
+release=threading.Event()
+with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_errors=True) as temp:
+    bundle=Path(temp)/'bundle';build(bundle)
+    class Handler(SimpleHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def do_POST(self):
+            length=int(self.headers.get('Content-Length','0'));self.rfile.read(length)
+            if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
+            elif self.path=='/api/discover':
+                release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[],
+                                       'completed_at':'2026-11-30T12:48:00Z'}
+            else: value={'authenticated':False}
+            raw=json.dumps(value).encode();self.send_response(200);self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+    server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(bundle/'public')))
+    worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+    process=subprocess.Popen(['C:/Program Files/Google/Chrome/Application/chrome.exe','--headless=new','--disable-gpu',
+        '--no-first-run','--remote-debugging-port=9238','--user-data-dir='+str(Path(temp)/'chrome'),'about:blank'],
+        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    try:
+        pages=None
+        for _ in range(80):
+            try: pages=json.load(urllib.request.urlopen('http://127.0.0.1:9238/json',timeout=1));break
+            except Exception: time.sleep(.15)
+        if not pages: raise RuntimeError('Chrome debugging endpoint unavailable')
+        browser=Browser(next(p['webSocketDebuggerUrl'] for p in pages if p['type']=='page'))
+        browser.call('Page.enable');browser.call('Runtime.enable')
+        browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/index.html'%server.server_port})
+        for _ in range(100):
+            if browser.evaluate("document.querySelector('#discover')?.onclick != null"):break
+            time.sleep(.1)
+        assert browser.evaluate("!document.querySelector('.assistant-layout').hidden")
+        assert browser.evaluate("window.NEXTWISE_WORKSPACE_KEY==='nextwise.online.workspace.v2.user.%s'"%USER)
+        browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click();")
+        for _ in range(30):
+            if browser.evaluate("!document.querySelector('#discovery-activity').hidden"):break
+            time.sleep(.1)
+        assert browser.evaluate("!document.querySelector('#discovery-activity').hidden")
+        assert browser.evaluate("getComputedStyle(document.querySelector('.activity-lens')).animationName==='lens-focus'")
+        browser.call('Emulation.setEmulatedMedia',{'features':[{'name':'prefers-reduced-motion','value':'reduce'}]})
+        assert browser.evaluate("getComputedStyle(document.querySelector('.activity-lens')).animationName==='none'")
+        browser.call('Emulation.setDeviceMetricsOverride',{'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
+        assert browser.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1")
+        browser.evaluate("document.querySelector('#discovery-activity').scrollIntoView({block:'center'})")
+        shot=Path(tempfile.gettempdir())/'whatnext-beta-activity-review.png'
+        shot.write_bytes(base64.b64decode(browser.call('Page.captureScreenshot',{'format':'png'})['data']))
+        release.set()
+        for _ in range(60):
+            if browser.evaluate("document.querySelector('#discovery-activity').hidden"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
+        browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
+        assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
+        print('PASS: packaged browser admission, pending animation, reduced motion, mobile width and account change')
+        print('SCREENSHOT',shot)
+    finally:
+        release.set();process.terminate();process.wait(timeout=10);server.shutdown();server.server_close();worker.join(timeout=3)

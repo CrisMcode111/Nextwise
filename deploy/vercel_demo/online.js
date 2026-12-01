@@ -1,9 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s), project=$('#project-text'), status=$('#status');
-const STORE='nextwise.online.workspace.v2', LEGACY='nextwise.online.project.v1';
+const STORE=window.NEXTWISE_WORKSPACE_KEY, LEGACY='nextwise.online.project.v1';
 const MAX_PROJECTS=10, MAX_RECORDS=100, MAX_NOTES=4000, MAX_BYTES=1500000;
 const decisions=['seen','remember','explore','dismiss'];
-const fields=['innovation','project_area','improvement','relevance','feasibility','cost','effort','uncertainty','next_action','source_id','source_quote','novelty','novelty_status','application','comparison','classification','source_url','source_title','publication_date','date_status'];
+const fields=['innovation','project_area','improvement','relevance','feasibility','cost','effort','uncertainty','next_action','source_id','source_quote','novelty','novelty_status','application','comparison','classification','source_url','source_title','publication_date','date_status','recommendation_id','discovery_id'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 const stamp=()=>new Date().toISOString();
 const utcTime=v=>typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(v) && !Number.isNaN(Date.parse(v))?v:'';
@@ -58,11 +58,11 @@ function migrate(old){
   }
   return state;
 }
-let state,storageAvailable=true, busy=false, ingesting=false;
+let state,storageAvailable=true, busy=false, ingesting=false,clarificationPending=null;
 try{
   const stored=localStorage.getItem(STORE);
   if(stored)state=cleanState(JSON.parse(stored));
-  else {const legacy=localStorage.getItem(LEGACY);state=legacy?migrate(JSON.parse(legacy)):{version:2,current:null,projects:[freshProject()],unassigned:[]};if(!state.current)state.current=state.projects[0].id;try{localStorage.setItem(STORE,JSON.stringify(state));}catch(_){storageAvailable=false;status.textContent='Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.';}}
+  else {const legacy=window.NEXTWISE_IMPORT_LEGACY?localStorage.getItem(LEGACY):null;state=legacy?migrate(JSON.parse(legacy)):{version:2,current:null,projects:[freshProject()],unassigned:[]};if(!state.current)state.current=state.projects[0].id;try{localStorage.setItem(STORE,JSON.stringify(state));}catch(_){storageAvailable=false;status.textContent='Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.';}}
 }catch(_){state={version:2,current:null,projects:[freshProject()],unassigned:[]};state.current=state.projects[0].id;storageAvailable=false;status.textContent='Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.';}
 function current(){return state.projects.find(p=>p.id===state.current);}
 function commit(change){
@@ -141,6 +141,7 @@ function render(){
   under.replaceChildren();recommendations.replaceChildren();workspace.replaceChildren();$('#clarifications').replaceChildren();
   if(p.understanding){add('h2','Project understanding',under);add('p',p.understanding,under);}
   for(const q of p.clarifications)add('p',q,$('#clarifications'));
+  if(clarificationPending&&clarificationPending.projectId===p.id){const label=add('label','Your clarification',$('#clarifications'));const answer=add('textarea','',label);answer.id='clarification-answer';answer.maxLength=2000;add('p','Answer the questions above, then select Discover to continue this discovery. The continuation expires after 30 minutes.',$('#clarifications'));}
   const active=p.latest.map(id=>p.records.find(r=>r.id===id)).filter(r=>r&&r.decision!=='dismiss');
   add('h2',p.latestDiscoveryAt?'Discovery results - '+localTime(p.latestDiscoveryAt):'Discovery results',recommendations);
   if(p.latestDiscoveryAt)add('p','Discovery reflects the information available at the time of research. Results may differ when a new discovery is performed.',recommendations).className='meta';
@@ -159,8 +160,8 @@ function render(){
   if(state.unassigned.length){const old=add('details','',workspace);add('summary','Earlier unassigned history ('+state.unassigned.length+')',old);add('p','These older decisions could not be reliably associated with a project. Their original details are unavailable.',old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,'Source');}}
 }
 project.addEventListener('input',()=>{if(updateDescription(project.value))refreshProjects();});
-$('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){project.value=current().description;status.textContent='Project changed.';render();}else refreshProjects();};
-$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){project.value='';status.textContent='New project created.';render();project.focus();}};
+$('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){clarificationPending=null;project.value=current().description;status.textContent='Project changed.';render();}else refreshProjects();};
+$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){clarificationPending=null;project.value='';status.textContent='New project created.';render();project.focus();}};
 $('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file||busy||ingesting)return;ingesting=true;$('#discover').disabled=true;refreshProjects();try{if(setProjectText(await readProjectFile(file)))status.textContent='Review the extracted text before discovery.';}catch(error){status.textContent=error.message;}finally{e.target.value='';ingesting=false;$('#discover').disabled=false;refreshProjects();}};
 $('#read-github').onclick=async()=>{if(busy||ingesting)return;ingesting=true;const b=$('#read-github');b.disabled=true;$('#discover').disabled=true;refreshProjects();status.textContent='Reading public repository…';try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);if(setProjectText(data.text))status.textContent=data.notice;}catch(error){status.textContent=error.message||'Repository could not be read.';}finally{ingesting=false;b.disabled=false;$('#discover').disabled=false;refreshProjects();}};
 $('#discover').onclick=async()=>{
@@ -168,14 +169,21 @@ $('#discover').onclick=async()=>{
   if(!storageAvailable){status.textContent='Browser storage is unavailable. Discovery was not started.';return;}
   if(!updateDescription(project.value))return;
   const projectId=current().id, description=project.value, history=discoveryHistory(), b=$('#discover');
-  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Understanding your project and researching public sources…';
+  let continuation=null;
+  if(clarificationPending&&clarificationPending.projectId===projectId){
+    if(description!==clarificationPending.description||JSON.stringify(history)!==JSON.stringify(clarificationPending.history)){status.textContent='The project or history changed. Start a new discovery instead of continuing this one.';clarificationPending=null;render();return;}
+    const answer=$('#clarification-answer')?.value?.trim();if(!answer||answer.length>2000){status.textContent='Enter a clarification of up to 2,000 characters.';return;}
+    continuation={discovery_id:clarificationPending.discoveryId,clarification:answer};clarificationPending=null;
+  }
+  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Discovery is in progress…';
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
-    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history}),signal:controller.signal});}finally{clearTimeout(timer);}
+    try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
     const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));
     if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error('Discovery returned an invalid result.');
     if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error('Discovery returned an invalid completion time.');
-    const items=result.recommendations.map(cleanItem);if(items.some(x=>!x))throw Error('Discovery returned an invalid opportunity.');
+    const items=result.recommendations.map(item=>cleanItem({...item,discovery_id:result.discovery_id}));if(items.some(x=>!x))throw Error('Discovery returned an invalid opportunity.');
+    if(result.clarifications.length&&typeof result.discovery_id==='string')clarificationPending={projectId,discoveryId:result.discovery_id,description,history};
     if(!commit(s=>{const p=s.projects.find(x=>x.id===projectId);if(!p)throw Error('Missing project');
       const additions=items.filter(x=>!p.records.some(r=>r.id===x.source_url));
       while(p.records.length+additions.length>MAX_RECORDS){const index=p.records.findIndex(r=>r.decision==='seen'&&!r.remembered&&!r.notes&&!items.some(item=>item.source_url===r.id));if(index<0)throw Error('Workspace limit');p.records.splice(index,1);}

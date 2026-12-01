@@ -6,7 +6,8 @@ import build_vercel_demo as base
 
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
-                          'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py','requirements.txt'}
+                          'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py',
+                          'public/bootstrap.js','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -42,6 +43,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         'lib/beta_workflow.py':(ROOT/'deploy/vercel_demo/beta_workflow.py').read_bytes(),
         'lib/beta_cookies.py':(ROOT/'deploy/vercel_demo/beta_cookies.py').read_bytes(),
         'lib/beta_http.py':(ROOT/'deploy/vercel_demo/beta_http.py').read_bytes(),
+        'public/bootstrap.js':(ROOT/'deploy/vercel_demo/bootstrap.js').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),
         'public/demo.js':(ROOT/'deploy/vercel_demo/online.js').read_bytes()})
     assert set(files)==EXPECTED
