@@ -6,7 +6,7 @@ class Element {
   querySelectorAll(s){const out=[];const walk=e=>{for(const c of e.children){if(s==='[data-opportunity-id]'&&c.dataset.opportunityId)out.push(c);walk(c);}};walk(this);return out;}
   querySelector(s){const walk=e=>{for(const c of e.children){if(s.startsWith('.')&&c.className.split(' ').includes(s.slice(1)))return c;const match=walk(c);if(match)return match;}return null;};return walk(this);}
 }
-const elements={};for(const id of ['project-text','status','project-file','github-url','read-github','discover','access-code','recommendations','understanding','clarifications','workspace-content','project-select','new-project'])elements[id]=new Element(id);
+const elements={};for(const id of ['project-text','status','project-file','github-url','read-github','discover','access-code','recommendations','understanding','clarifications','workspace-content','project-select','new-project','discovery-activity'])elements[id]=new Element(id);
 elements['access-code'].value='x'.repeat(32);
 let stored={},request=null,response=payload.result,fail=false,calls=0;
 const context={document:{querySelector:s=>s==='#intelligence-field'?null:elements[s.slice(1)],createElement:t=>new Element(t)},

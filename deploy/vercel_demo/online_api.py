@@ -104,6 +104,6 @@ class handler(BaseHTTPRequestHandler):
             self.respond(200,result)
         except Exception as exc:
             kind=exc.kind if isinstance(exc,online.ProviderFailure) else 'validation_failure' if isinstance(exc,(ValueError,TypeError,KeyError,AttributeError)) else 'provider_failure'
-            event('failure',kind)
+            event('failure',kind,details=exc.details if isinstance(exc,online.ProviderFailure) else None)
             too_large=isinstance(exc,online.ProviderFailure) and exc.kind=='request_too_large'
             self.respond(400 if stage=='input_validation' or too_large else 503,{'message':('The project and history exceed the provider request limit. Shorten the description and try again.' if too_large else 'Check the project description and browser history.' if stage=='input_validation' else 'Discovery could not complete. No recommendations were substituted.'),'request_id':request_id})

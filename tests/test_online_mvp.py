@@ -100,6 +100,50 @@ class OnlineTests(unittest.TestCase):
                     self.assertIn(phrase,prompts[0])
                 self.assertEqual(len(prompts),2)
 
+    def test_planning_contract_and_sanitized_diagnostics(self):
+        online=self.api.online
+        valid={'understanding':'Project context','clarifications':[],'queries':['named AI capability for a project']}
+        cases=[(None,'plan_type'),({},'plan_fields'),({**valid,'understanding':3},'understanding_type'),
+               ({**valid,'understanding':'x'*3001},'understanding_too_long'),
+               ({**valid,'clarifications':'secret'},'clarifications_type'),
+               ({**valid,'clarifications':['one','two','three']},'clarifications_count'),
+               ({**valid,'clarifications':[1]},'clarifications_item_type'),
+               ({**valid,'clarifications':[' ']},'clarifications_item_too_short'),
+               ({**valid,'clarifications':['x'*301]},'clarifications_item_too_long'),
+               ({**valid,'queries':'secret'},'queries_type'),
+               ({**valid,'queries':['0123456789']*4},'queries_count'),
+               ({**valid,'queries':[1]},'queries_item_type'),
+               ({**valid,'queries':['short']},'queries_item_too_short'),
+               ({**valid,'queries':['x'*301]},'queries_item_too_long'),
+               ({**valid,'queries':[]},'queries_missing')]
+        for plan,reason in cases:
+            with self.subTest(reason=reason), self.assertRaises(online.ProviderFailure) as caught:
+                online.validate_plan(plan)
+            self.assertEqual(caught.exception.details,{'reason':reason})
+        self.assertEqual(online.validate_plan(valid),valid)
+        self.assertEqual(online.validate_plan({**valid,'clarifications':['What is the goal?'],'queries':[]})['queries'],[])
+        for project in ('A software project needs better code review.', 'A retail brand needs more customer visibility.'):
+            calls=[]
+            def model(prompt,schema,timeout):
+                calls.append(schema)
+                return valid if schema is online.PLAN else {'recommendations':[]}
+            online.discover(project,model=model,search=lambda q,t:{'results':[{'url':'https://example.com/a','content':QUOTE}]})
+            self.assertEqual(calls,[online.PLAN,online.RANKED])
+        logs=io.StringIO();secret='sensitive-plan-marker'
+        bad={**valid,'understanding':secret*200}
+        with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'key','TAVILY_API_KEY':'key'}), \
+             patch.object(online,'openai',return_value=bad),patch('sys.stdout',logs):
+            code,_=self.dispatch()
+        self.assertEqual(code,503)
+        events=[json.loads(line) for line in logs.getvalue().splitlines()]
+        self.assertEqual(events[-1]['details'],{'reason':'understanding_too_long'})
+        self.assertEqual(events[-1]['stage'],'project_understanding')
+        self.assertNotIn(secret,logs.getvalue())
+        with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'key','TAVILY_API_KEY':'key'}), \
+             patch.object(online,'openai',return_value={**valid,'clarifications':['What is the goal?'],'queries':[]}):
+            code,result=self.dispatch()
+        self.assertEqual(code,200);self.assertNotIn('completed_at',result)
+
     def test_bad_evidence_never_becomes_recommendation(self):
         calls=[]
         def model(prompt,schema,timeout):

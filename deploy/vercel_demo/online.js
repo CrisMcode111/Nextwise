@@ -168,7 +168,7 @@ $('#discover').onclick=async()=>{
   if(!storageAvailable){status.textContent='Browser storage is unavailable. Discovery was not started.';return;}
   if(!updateDescription(project.value))return;
   const projectId=current().id, description=project.value, history=discoveryHistory(), b=$('#discover');
-  busy=true;b.disabled=true;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Understanding your project and researching public sources…';
+  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;refreshProjects();status.textContent='Understanding your project and researching public sources…';
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history}),signal:controller.signal});}finally{clearTimeout(timer);}
@@ -184,7 +184,7 @@ $('#discover').onclick=async()=>{
       if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);p.latestDiscoveryAt=result.completed_at;}p.updatedAt=stamp();}))return;
     render();status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':items.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
   }catch(error){status.textContent=(error.message||'Discovery failed.')+' Previous successful discovery results remain visible.';}
-  finally{busy=false;b.disabled=false;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;refreshProjects();}
+  finally{busy=false;b.disabled=false;b.textContent='Discover AI opportunities';$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;refreshProjects();}
 };
 project.value=current().description;render();
 

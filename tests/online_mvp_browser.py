@@ -26,19 +26,27 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
     spec=importlib.util.spec_from_file_location('packaged_online_api',bundle/'api/index.py')
     api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
     calls=[]
-    histories=[];scenario={'variant':0,'fail':False}
+    histories=[];scenario={'variant':0,'fail':False,'mode':'normal','delay':True};gate=threading.Event()
     original_discover=api.online.discover
     def capture_discover(project,**kwargs):
         histories.append(kwargs.get('history'));return original_discover(project,**kwargs)
     def provider(url,token,body,timeout):
+        if scenario['delay']:
+            gate.wait(10);scenario['delay']=False
         if scenario['fail']:
             calls.append('failed');raise OSError('synthetic provider failure')
         if 'tavily.com' in url:
             calls.append('search');return {'results':[{'url':'https://example.com/source'+str(scenario['variant']),'title':'Synthetic source','content':QUOTE}]}
         calls.append('model')
-        if body['text']['format']['schema'] is api.online.PLAN:
+        if body['text']['format']['schema'] is api.online.PLAN and scenario['mode']=='clarify':
+            value={'understanding':'Need more context','clarifications':['What is the goal?'],'queries':[]}
+        elif body['text']['format']['schema'] is api.online.PLAN and scenario['mode']=='invalid':
+            value={'understanding':'x'*3001,'clarifications':[],'queries':['valid AI research query']}
+        elif body['text']['format']['schema'] is api.online.PLAN:
             value={'understanding':'A clinic wants appointment support.','clarifications':[],
                    'queries':['recent AI appointment tools for clinics']}
+        elif scenario['mode']=='zero':
+            value={'recommendations':[]}
         else:
             value={'recommendations':[{'innovation':'Synthetic appointment tool' if not scenario['variant'] else '<img src=x onerror=alert(1)> Second tool','project_area':'Bookings',
                 'improvement':'Review appointment reminders','relevance':'May help the clinic',
@@ -97,9 +105,16 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             browser.evaluate('localStorage.clear();true');reload()
             browser.evaluate('''document.querySelector('#project-text').value='A clinic wants help with appointment scheduling.';
                 document.querySelector('#project-text').dispatchEvent(new Event('input'));document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true''')
+            wait("!document.querySelector('#discovery-activity').hidden")
+            assert browser.evaluate("document.querySelector('#discover').disabled && document.querySelector('#discover').textContent.startsWith('Discovering opportunities') && document.querySelector('#discovery-activity').textContent.includes('Exploring your project')")
+            browser.evaluate("document.querySelector('#discover').onclick();true")
+            time.sleep(.2)
+            assert browser.evaluate("!document.querySelector('#discovery-activity').hidden") and len(histories)==1
+            gate.set()
             for _ in range(100):
                 if browser.evaluate('document.querySelectorAll("#recommendations article").length===1'):break
                 time.sleep(.1)
+            wait("document.querySelector('#discovery-activity').hidden")
             assert browser.evaluate('document.querySelector("#recommendations article h2")?.textContent')=='Synthetic appointment tool'
             assert browser.evaluate('document.querySelector("#recommendations a")?.href')=='https://example.com/source0'
             assert calls==['model','search','model'] and not browser.blocked_requests
@@ -154,7 +169,30 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert browser.evaluate("document.querySelector('#recommendations article h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
             reload()
             assert browser.evaluate("document.querySelector('#recommendations article h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
+            assert browser.evaluate("document.querySelector('#discovery-activity').hidden && document.querySelector('#discover').textContent==='Discover AI opportunities'")
             scenario['fail']=False
+            for mode in ('clarify','invalid','zero'):
+                scenario['mode']=mode
+                browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+                wait("!document.querySelector('#discover').disabled")
+                assert browser.evaluate("document.querySelector('#discovery-activity').hidden && document.querySelector('#discover').textContent==='Discover AI opportunities'")
+                assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
+            scenario['mode']='normal'
+            browser.evaluate("document.querySelector('#discover').click();true")
+            wait("!document.querySelector('#discover').disabled && !!document.querySelector('#recommendations article')")
+            # Exercise the same cleanup path for interruption, timeout and storage failure.
+            for failure in ('network','timeout'):
+                browser.evaluate("window.realFetch=window.fetch;window.fetch=()=>Promise.reject(new DOMException('synthetic',%s));document.querySelector('#discover').click();true" % json.dumps('AbortError' if failure=='timeout' else 'NetworkError'))
+                wait("!document.querySelector('#discover').disabled")
+                assert browser.evaluate("document.querySelector('#discovery-activity').hidden && !!document.querySelector('#recommendations article')")
+                browser.evaluate("window.fetch=window.realFetch;true")
+            browser.evaluate("window.realSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError')};document.querySelector('#discover').click();true")
+            wait("!document.querySelector('#discover').disabled")
+            assert browser.evaluate("document.querySelector('#discovery-activity').hidden && document.querySelector('#status').textContent.includes('not saved') && !!document.querySelector('#recommendations article')")
+            browser.evaluate("Storage.prototype.setItem=window.realSet;true")
+            browser.call('Emulation.setEmulatedMedia',{'features':[{'name':'prefers-reduced-motion','value':'reduce'}]})
+            assert browser.evaluate("getComputedStyle(document.querySelector('.activity-thread')).animationName==='none'")
+            browser.call('Emulation.setEmulatedMedia',{'features':[]})
             # Projects have independent decisions and remain switchable after navigation.
             browser.evaluate("document.querySelector('#new-project').click();document.querySelector('#project-text').value='A different project describes an art museum collection.';document.querySelector('#project-text').dispatchEvent(new Event('input'));true")
             assert browser.evaluate("!document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
