@@ -26,7 +26,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             length=int(self.headers.get('Content-Length','0'));self.rfile.read(length)
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
             elif self.path=='/api/discover':
-                release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[],
+                release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
+                                       {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
+                                        'source_quote':'Publication date: not verified.'}],
                                        'completed_at':'2026-11-30T12:48:00Z'}
             else: value={'authenticated':False}
             raw=json.dumps(value).encode();self.send_response(200);self.send_header('Content-Type','application/json')
@@ -68,9 +70,18 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#discovery-activity').hidden"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
+        browser.evaluate("localStorage.setItem('nextwise.language','fr'); location.reload()")
+        for _ in range(100):
+            if browser.evaluate("document.documentElement.lang === 'fr' && document.querySelector('#discover')?.onclick != null"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#discover').textContent === 'Découvrir des pistes IA'")
+        assert browser.evaluate("document.querySelector('#project-text').value === 'A synthetic clinic requires scheduling support.'")
+        assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Résultats de la recherche')")
+        browser.evaluate("document.querySelector('#recommendations details').open=true")
+        assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
         browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
         assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
-        print('PASS: packaged browser admission, pending animation, reduced motion, mobile width and account change')
+        print('PASS: packaged browser admission, pending animation, reduced motion, mobile width, French workspace and account change')
         print('SCREENSHOT',shot)
     finally:
         release.set();process.terminate();process.wait(timeout=10);server.shutdown();server.server_close();worker.join(timeout=3)

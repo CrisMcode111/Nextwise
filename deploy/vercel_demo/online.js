@@ -1,5 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s), project=$('#project-text'), status=$('#status');
+const tr=text=>window.WhatNextI18n?.ui(text)||text;
 const STORE=window.NEXTWISE_WORKSPACE_KEY, LEGACY='nextwise.online.project.v1';
 const MAX_PROJECTS=10, MAX_RECORDS=100, MAX_NOTES=4000, MAX_BYTES=1500000;
 const decisions=['seen','remember','explore','dismiss'];
@@ -63,50 +64,50 @@ let state,storageAvailable=true, busy=false, ingesting=false,clarificationPendin
 try{
   const stored=localStorage.getItem(STORE);
   if(stored)state=cleanState(JSON.parse(stored));
-  else {const legacy=window.NEXTWISE_IMPORT_LEGACY?localStorage.getItem(LEGACY):null;state=legacy?migrate(JSON.parse(legacy)):{version:2,current:null,projects:[freshProject()],unassigned:[]};if(!state.current)state.current=state.projects[0].id;try{localStorage.setItem(STORE,JSON.stringify(state));}catch(_){storageAvailable=false;status.textContent='Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.';}}
-}catch(_){state={version:2,current:null,projects:[freshProject()],unassigned:[]};state.current=state.projects[0].id;storageAvailable=false;status.textContent='Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.';}
+  else {const legacy=window.NEXTWISE_IMPORT_LEGACY?localStorage.getItem(LEGACY):null;state=legacy?migrate(JSON.parse(legacy)):{version:2,current:null,projects:[freshProject()],unassigned:[]};if(!state.current)state.current=state.projects[0].id;try{localStorage.setItem(STORE,JSON.stringify(state));}catch(_){storageAvailable=false;status.textContent=tr('Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.');}}
+}catch(_){state={version:2,current:null,projects:[freshProject()],unassigned:[]};state.current=state.projects[0].id;storageAvailable=false;status.textContent=tr('Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.');}
 function current(){return state.projects.find(p=>p.id===state.current);}
 function commit(change){
-  if(!storageAvailable){status.textContent='Browser storage is unavailable. This change was not saved.';return false;}
+  if(!storageAvailable){status.textContent=tr('Browser storage is unavailable. This change was not saved.');return false;}
   try{const next=clone(state);change(next);const raw=JSON.stringify(next);if(raw.length>MAX_BYTES)throw Error('Workspace limit');localStorage.setItem(STORE,raw);state=next;return true;}
-  catch(_){status.textContent='Browser storage is full or unavailable. This change was not saved; your existing workspace is unchanged.';return false;}
+  catch(_){status.textContent=tr('Browser storage is full or unavailable. This change was not saved; your existing workspace is unchanged.');return false;}
 }
 function add(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;}
 function button(label,parent,action){const b=add('button',label,parent);b.type='button';b.className='button quiet';b.onclick=action;return b;}
 async function submitFeedback(discoveryId,recommendationId,eventType,evaluation,comment,message){
   if(!validId(discoveryId)||(recommendationId&&!validId(recommendationId)))return;
-  message.textContent='Sending feedback…';
+  message.textContent=tr('Sending feedback…');
   try{
     const response=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({discovery_id:discoveryId,recommendation_id:recommendationId||null,event_type:eventType,
         evaluation,comment:comment||null,idempotency_key:crypto.randomUUID()})});
-    if(!response.ok)throw Error();message.textContent='Thank you. Your feedback was saved.';
-  }catch(_){message.textContent='Feedback could not be saved. Your discovery remains available.';}
+    if(!response.ok)throw Error();message.textContent=tr('Thank you. Your feedback was saved.');
+  }catch(_){message.textContent=tr('Feedback could not be saved. Your discovery remains available.');}
 }
 function recommendationFeedback(item,parent){
   if(!validId(item?.discovery_id)||!validId(item?.recommendation_id))return;
-  const form=add('details','',parent);add('summary','Share optional feedback',form);
-  add('p','Please do not include confidential project information in feedback.',form).className='meta';
-  const label=add('label','Reason',form),choice=add('select','',label);
-  for(const [value,text] of [['','Choose a reason'],['already_known','Already known'],['already_implemented','Already implemented'],
-    ['not_relevant','Not relevant'],['too_expensive','Too expensive'],['too_complex','Too complex'],
-    ['insufficient_evidence','Insufficient evidence'],['insufficient_novelty','Insufficient novelty'],['valuable','Valuable and worth exploring']]){
+  const form=add('details','',parent);add('summary',tr('Share optional feedback'),form);
+  add('p',tr('Please do not include confidential project information in feedback.'),form).className='meta';
+  const label=add('label',tr('Reason'),form),choice=add('select','',label);
+  for(const [value,text] of [['',tr('Choose a reason')],['already_known',tr('Already known')],['already_implemented',tr('Already implemented')],
+    ['not_relevant',tr('Not relevant')],['too_expensive',tr('Too expensive')],['too_complex',tr('Too complex')],
+    ['insufficient_evidence',tr('Insufficient evidence')],['insufficient_novelty',tr('Insufficient novelty')],['valuable',tr('Valuable and worth exploring')]]){
     const option=add('option',text,choice);option.value=value;
   }
-  const commentLabel=add('label','Optional comment (up to 500 characters)',form),comment=add('textarea','',commentLabel);comment.maxLength=500;
+  const commentLabel=add('label',tr('Optional comment (up to 500 characters)'),form),comment=add('textarea','',commentLabel);comment.maxLength=500;
   const message=add('p','',form);message.setAttribute('role','status');
-  button('Send feedback',form,()=>{if(!choice.value){message.textContent='Choose a reason or skip feedback.';return;}
+  button(tr('Send feedback'),form,()=>{if(!choice.value){message.textContent=tr('Choose a reason or skip feedback.');return;}
     submitFeedback(item.discovery_id,item.recommendation_id,'reason',choice.value,comment.value,message);});
 }
 function discoveryFeedback(discoveryId,parent){
   if(!validId(discoveryId))return;
-  const section=add('details','',parent);add('summary','Rate this discovery (optional)',section);
-  add('p','Rate any dimension from 1 to 5, or skip it. Please do not include confidential information.',section).className='meta';
-  for(const [type,title] of [['usefulness','Overall usefulness'],['relevance','Relevance'],['novelty','Novelty to you'],['feasibility','Feasibility'],['actionability','Actionability']]){
+  const section=add('details','',parent);add('summary',tr('Rate this discovery (optional)'),section);
+  add('p',tr('Rate any dimension from 1 to 5, or skip it. Please do not include confidential information.'),section).className='meta';
+  for(const [type,title] of [['usefulness',tr('Overall usefulness')],['relevance',tr('Relevance')],['novelty',tr('Novelty to you')],['feasibility',tr('Feasibility')],['actionability',tr('Actionability')]]){
     const row=add('div','',section),label=add('label',title,row),choice=add('select','',label);
-    for(const value of ['','1','2','3','4','5']){const option=add('option',value||'Skip',choice);option.value=value;}
+    for(const value of ['','1','2','3','4','5']){const option=add('option',value||tr('Skip'),choice);option.value=value;}
     const message=add('span','',row);message.setAttribute('role','status');
-    button('Save',row,()=>{if(choice.value)submitFeedback(discoveryId,null,type,choice.value,null,message);});
+    button(tr('Save'),row,()=>{if(choice.value)submitFeedback(discoveryId,null,type,choice.value,null,message);});
   }
 }
 function projectFor(s){return s.projects.find(p=>p.id===s.current);}
@@ -122,7 +123,7 @@ function updateDescription(value){
 function setProjectText(value){project.value=value.slice(0,12000);const saved=updateDescription(project.value);refreshProjects();return saved;}
 function refreshProjects(){
   const select=$('#project-select');select.replaceChildren();
-  for(const p of state.projects){const o=add('option',p.description.trim().replace(/\s+/g,' ').slice(0,55)||'Untitled project',select);o.value=p.id;o.selected=p.id===state.current;}
+  for(const p of state.projects){const o=add('option',p.description.trim().replace(/\s+/g,' ').slice(0,55)||tr('Untitled project'),select);o.value=p.id;o.selected=p.id===state.current;}
   select.disabled=busy||ingesting;$('#new-project').disabled=busy||ingesting;
 }
 function mutateRecord(id,action,message,location){
@@ -134,41 +135,41 @@ function mutateRecord(id,action,message,location){
     if(node){const note=node.querySelector('.decision-feedback');if(note)note.textContent=message;node.tabIndex=-1;node.focus();}status.textContent=message;
   }
 }
-function safeLink(parent,url,title){if(!validUrl(url))return;const link=add('a',title||'Source',parent);link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
+function safeLink(parent,url,title){if(!validUrl(url))return;const link=add('a',title||tr('Source'),parent);link.href=url;link.target='_blank';link.rel='noopener noreferrer';}
 function renderCard(r,parent,location){
   const card=add('article','',parent);card.className='card recommendation';card.dataset.opportunityId=r.id;
   const item=r.item;
   if(item?.project_area){const area=add('p',item.project_area,card);area.className='opportunity-area';}
   add('h2',item?.innovation||r.innovation,card);
-  const badge=add('p',r.decision==='dismiss'?'Dismissed':r.decision==='explore'?(r.remembered?'Remembered · Exploring':'Exploring'):r.remembered?'Remembered':'Active',card);badge.className='decision-badge';
-  if(!item){add('p','An earlier decision was preserved, but the original recommendation and evidence are not available.',card);safeLink(card,r.id,'Original source');}
+  const badge=add('p',r.decision==='dismiss'?tr('Dismissed'):r.decision==='explore'?(r.remembered?tr('Remembered · Exploring'):tr('Exploring')):r.remembered?tr('Remembered'):tr('Active'),card);badge.className='decision-badge';
+  if(!item){add('p',tr('An earlier decision was preserved, but the original recommendation and evidence are not available.'),card);safeLink(card,r.id,tr('Original source'));}
   else {
-    const noveltyLabels={recent_development:'Recent development (source claim; not independently verified)',established_opportunity:'Established opportunity',novelty_unverified:'Novelty not established'};
-    const novelty=add('p',noveltyLabels[item.novelty_status]||'Novelty not established',card);novelty.className='meta';
-    for(const [label,key] of [['What it could improve','improvement'],['How','application']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
-    const details=add('details','',card);details.className='lens-details';add('summary','View full analysis',details);
-    add('p',r.discoveredAt?'First discovered: '+localTime(r.discoveredAt):'First discovery time unavailable.',details);
+    const noveltyLabels={recent_development:tr('Recent development (source claim; not independently verified)'),established_opportunity:tr('Established opportunity'),novelty_unverified:tr('Novelty not established')};
+    const novelty=add('p',noveltyLabels[item.novelty_status]||tr('Novelty not established'),card);novelty.className='meta';
+    for(const [label,key] of [[tr('What it could improve'),'improvement'],[tr('How'),'application']])if(item[key]){add('h3',label,card);add('p',item[key],card);}
+    const details=add('details','',card);details.className='lens-details';add('summary',tr('View full analysis'),details);
+    add('p',r.discoveredAt?'First discovered: '+localTime(r.discoveredAt):tr('First discovery time unavailable.'),details);
     if(r.rediscoveredAt)add('p','Current assessment rediscovered: '+localTime(r.rediscoveredAt),details);
-    for(const [label,key] of [['Novelty','novelty'],['Why it matters','relevance'],['How to apply','application'],['Why this opportunity','comparison'],['Feasibility','feasibility'],['Cost','cost'],['Integration effort','effort'],['Uncertainty','uncertainty'],['Next action','next_action']])if(item[key]){add('h3',label,details);add('p',item[key],details);}
-    add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':'Publication date: not verified.',details);
-    if(item.source_quote)add('blockquote',item.source_quote,details);safeLink(details,r.id,item.source_title||'Source');
+    for(const [label,key] of [[tr('Novelty'),'novelty'],[tr('Why it matters'),'relevance'],[tr('How to apply'),'application'],[tr('Why this opportunity'),'comparison'],[tr('Feasibility'),'feasibility'],[tr('Cost'),'cost'],[tr('Integration effort'),'effort'],[tr('Uncertainty'),'uncertainty'],[tr('Next action'),'next_action']])if(item[key]){add('h3',label,details);add('p',item[key],details);}
+    add('p',item.publication_date?'Publication date reported by search provider: '+item.publication_date+' (not independently verified).':tr('Publication date: not verified.'),details);
+    if(item.source_quote)add('blockquote',item.source_quote,details);safeLink(details,r.id,item.source_title||tr('Source'));
     if(r.decision==='explore'){
-      const exploration=add('section','',details);exploration.className='exploration';add('h3','Your investigation',exploration);
-      add('p','Use the existing evidence and next action above to investigate. Notes stay in this browser.',exploration);
-      add('h4','Prerequisites',exploration);add('p','No separate prerequisites were supplied. Review feasibility and integration effort above.',exploration);
-      const label=add('label','Investigation notes',exploration),note=add('textarea','',exploration);note.value=r.notes;note.maxLength=MAX_NOTES;label.append(note);
-      const progressLabel=add('label','Progress',exploration),progress=add('select','',exploration);
-      for(const [v,t] of [['not_started','Not started'],['investigating','Investigating'],['completed','Completed']]){const option=add('option',t,progress);option.value=v;option.selected=r.progress===v;}progressLabel.append(progress);
-      button('Save notes and progress',exploration,()=>{const text=note.value,level=progress.value;mutateRecord(r.id,x=>{x.notes=text.slice(0,MAX_NOTES);x.progress=level;},'Investigation notes saved.',location);});
+      const exploration=add('section','',details);exploration.className='exploration';add('h3',tr('Your investigation'),exploration);
+      add('p',tr('Use the existing evidence and next action above to investigate. Notes stay in this browser.'),exploration);
+      add('h4',tr('Prerequisites'),exploration);add('p',tr('No separate prerequisites were supplied. Review feasibility and integration effort above.'),exploration);
+      const label=add('label',tr('Investigation notes'),exploration),note=add('textarea','',exploration);note.value=r.notes;note.maxLength=MAX_NOTES;label.append(note);
+      const progressLabel=add('label',tr('Progress'),exploration),progress=add('select','',exploration);
+      for(const [v,t] of [['not_started',tr('Not started')],['investigating',tr('Investigating')],['completed',tr('Completed')]]){const option=add('option',t,progress);option.value=v;option.selected=r.progress===v;}progressLabel.append(progress);
+      button(tr('Save notes and progress'),exploration,()=>{const text=note.value,level=progress.value;mutateRecord(r.id,x=>{x.notes=text.slice(0,MAX_NOTES);x.progress=level;},tr('Investigation notes saved.'),location);});
     }
   }
   const actions=add('div','',card);actions.className='lens-actions';
-  if(r.decision==='dismiss')button('Undo dismissal',actions,()=>mutateRecord(r.id,x=>{x.decision=x.previousDecision;if(!current().latest.includes(x.id))x.remembered=true;},'Dismissal undone.',location));
+  if(r.decision==='dismiss')button(tr('Undo dismissal'),actions,()=>mutateRecord(r.id,x=>{x.decision=x.previousDecision;if(!current().latest.includes(x.id))x.remembered=true;},tr('Dismissal undone.'),location));
   else {
-    const remember=button(r.remembered?'Remembered':'Remember',actions,()=>mutateRecord(r.id,x=>{x.remembered=true;if(x.decision!=='explore')x.decision='remember';},'Remembered in this browser.',location));remember.setAttribute('aria-pressed',String(r.remembered));
-    if(item){const explore=button('Explore',actions,()=>mutateRecord(r.id,x=>{x.decision='explore';},'Exploration opened.',location));explore.setAttribute('aria-pressed',String(r.decision==='explore'));}
-    button('Dismiss',actions,()=>mutateRecord(r.id,x=>{x.previousDecision=x.decision;x.decision='dismiss';},'Dismissed. You can undo this in Dismissed opportunities.',location));
-    if(location==='workspace'&&r.remembered)button('Remove from saved',actions,()=>mutateRecord(r.id,x=>{x.remembered=false;if(x.decision==='remember')x.decision='seen';},'Removed from saved opportunities.',location));
+    const remember=button(r.remembered?tr('Remembered'):tr('Remember'),actions,()=>mutateRecord(r.id,x=>{x.remembered=true;if(x.decision!=='explore')x.decision='remember';},tr('Remembered in this browser.'),location));remember.setAttribute('aria-pressed',String(r.remembered));
+    if(item){const explore=button(tr('Explore'),actions,()=>mutateRecord(r.id,x=>{x.decision='explore';},tr('Exploration opened.'),location));explore.setAttribute('aria-pressed',String(r.decision==='explore'));}
+    button(tr('Dismiss'),actions,()=>mutateRecord(r.id,x=>{x.previousDecision=x.decision;x.decision='dismiss';},tr('Dismissed. You can undo this in Dismissed opportunities.'),location));
+    if(location==='workspace'&&r.remembered)button(tr('Remove from saved'),actions,()=>mutateRecord(r.id,x=>{x.remembered=false;if(x.decision==='remember')x.decision='seen';},tr('Removed from saved opportunities.'),location));
   }
   if(item)recommendationFeedback(item,card);
   const feedback=add('p','',card);feedback.className='decision-feedback';feedback.setAttribute('role','status');
@@ -177,51 +178,51 @@ function renderCard(r,parent,location){
 function render(){
   refreshProjects();const p=current(),under=$('#understanding'),recommendations=$('#recommendations'),workspace=$('#workspace-content');
   under.replaceChildren();recommendations.replaceChildren();workspace.replaceChildren();$('#clarifications').replaceChildren();
-  if(p.understanding){add('h2','Project understanding',under);add('p',p.understanding,under);}
+  if(p.understanding){add('h2',tr('Project understanding'),under);add('p',p.understanding,under);}
   for(const q of p.clarifications)add('p',q,$('#clarifications'));
-  if(clarificationPending&&clarificationPending.projectId===p.id){const label=add('label','Your clarification',$('#clarifications'));const answer=add('textarea','',label);answer.id='clarification-answer';answer.maxLength=2000;add('p','Answer the questions above, then select Discover to continue this discovery. The continuation expires after 30 minutes.',$('#clarifications'));}
+  if(clarificationPending&&clarificationPending.projectId===p.id){const label=add('label',tr('Your clarification'),$('#clarifications'));const answer=add('textarea','',label);answer.id='clarification-answer';answer.maxLength=2000;add('p',tr('Answer the questions above, then select Discover to continue this discovery. The continuation expires after 30 minutes.'),$('#clarifications'));}
   const active=p.latest.map(id=>p.records.find(r=>r.id===id)).filter(r=>r&&r.decision!=='dismiss');
-  add('h2',p.latestDiscoveryAt?'Discovery results - '+localTime(p.latestDiscoveryAt):'Discovery results',recommendations);
-  if(p.latestDiscoveryAt)add('p','Discovery reflects the information available at the time of research. Results may differ when a new discovery is performed.',recommendations).className='meta';
+  add('h2',tr('Discovery results')+(p.latestDiscoveryAt?' - '+localTime(p.latestDiscoveryAt):''),recommendations);
+  if(p.latestDiscoveryAt)add('p',tr('Discovery reflects the information available at the time of research. Results may differ when a new discovery is performed.'),recommendations).className='meta';
   discoveryFeedback(p.latestDiscoveryId,recommendations);
-  if(!p.latest.length)add('p',p.latestDiscoveryAt?'No supported opportunities found in this discovery.':'Your latest discovery results will appear here.',recommendations).className='meta';
-  else if(!active.length)add('p','No active opportunities in the latest discovery.',recommendations).className='meta';
+  if(!p.latest.length)add('p',p.latestDiscoveryAt?tr('No supported opportunities found in this discovery.'):tr('Your latest discovery results will appear here.'),recommendations).className='meta';
+  else if(!active.length)add('p',tr('No active opportunities in the latest discovery.'),recommendations).className='meta';
   for(const r of active)renderCard(r,recommendations,'active');
   const saved=p.records.filter(r=>r.decision!=='dismiss'&&(r.remembered||r.decision==='explore'));
   add('h3','Saved & exploring ('+saved.length+')',workspace);
   add('p','Remembered: '+saved.filter(r=>r.remembered).length+' · Exploring: '+saved.filter(r=>r.decision==='explore').length,workspace).className='meta';
-  if(!saved.length)add('p','No saved or exploring opportunities yet.',workspace).className='meta';
+  if(!saved.length)add('p',tr('No saved or exploring opportunities yet.'),workspace).className='meta';
   for(const r of saved)renderCard(r,workspace,'workspace');
   const dismissed=p.records.filter(r=>r.decision==='dismiss');
   const history=add('details','',workspace);history.className='dismissed-history';add('summary','Dismissed opportunities ('+dismissed.length+')',history);
-  if(!dismissed.length)add('p','No dismissed opportunities.',history).className='meta';
+  if(!dismissed.length)add('p',tr('No dismissed opportunities.'),history).className='meta';
   for(const r of dismissed)renderCard(r,history,'history');
-  if(state.unassigned.length){const old=add('details','',workspace);add('summary','Earlier unassigned history ('+state.unassigned.length+')',old);add('p','These older decisions could not be reliably associated with a project. Their original details are unavailable.',old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,'Source');}}
+  if(state.unassigned.length){const old=add('details','',workspace);add('summary','Earlier unassigned history ('+state.unassigned.length+')',old);add('p',tr('These older decisions could not be reliably associated with a project. Their original details are unavailable.'),old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+r.decision+' ',old);safeLink(line,r.id,tr('Source'));}}
 }
 project.addEventListener('input',()=>{if(updateDescription(project.value))refreshProjects();});
-$('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){clarificationPending=null;project.value=current().description;status.textContent='Project changed.';render();}else refreshProjects();};
-$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){clarificationPending=null;project.value='';status.textContent='New project created.';render();project.focus();}};
-$('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file||busy||ingesting)return;ingesting=true;$('#discover').disabled=true;refreshProjects();try{if(setProjectText(await readProjectFile(file)))status.textContent='Review the extracted text before discovery.';}catch(error){status.textContent=error.message;}finally{e.target.value='';ingesting=false;$('#discover').disabled=false;refreshProjects();}};
-$('#read-github').onclick=async()=>{if(busy||ingesting)return;ingesting=true;const b=$('#read-github');b.disabled=true;$('#discover').disabled=true;refreshProjects();status.textContent='Reading public repository…';try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);if(setProjectText(data.text))status.textContent=data.notice;}catch(error){status.textContent=error.message||'Repository could not be read.';}finally{ingesting=false;b.disabled=false;$('#discover').disabled=false;refreshProjects();}};
+$('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){clarificationPending=null;project.value=current().description;status.textContent=tr('Project changed.');render();}else refreshProjects();};
+$('#new-project').onclick=()=>{if(state.projects.length>=MAX_PROJECTS){status.textContent='This browser workspace holds up to '+MAX_PROJECTS+' projects.';return;}if(commit(s=>{const p=freshProject();s.projects.push(p);s.current=p.id;})){clarificationPending=null;project.value='';status.textContent=tr('New project created.');render();project.focus();}};
+$('#project-file').onchange=async e=>{const file=e.target.files?.[0];if(!file||busy||ingesting)return;ingesting=true;$('#discover').disabled=true;refreshProjects();try{if(setProjectText(await readProjectFile(file)))status.textContent=tr('Review the extracted text before discovery.');}catch(error){status.textContent=error.message;}finally{e.target.value='';ingesting=false;$('#discover').disabled=false;refreshProjects();}};
+$('#read-github').onclick=async()=>{if(busy||ingesting)return;ingesting=true;const b=$('#read-github');b.disabled=true;$('#discover').disabled=true;refreshProjects();status.textContent=tr('Reading public repository…');try{const r=await fetch('/api/github',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({url:$('#github-url').value})});const data=await r.json();if(!r.ok)throw new Error(data.message);if(setProjectText(data.text))status.textContent=data.notice;}catch(error){status.textContent=error.message||tr('Repository could not be read.');}finally{ingesting=false;b.disabled=false;$('#discover').disabled=false;refreshProjects();}};
 $('#discover').onclick=async()=>{
-  if(busy||ingesting)return;if(project.value.trim().length<20){status.textContent='Describe your project in at least 20 characters.';return;}
-  if(!storageAvailable){status.textContent='Browser storage is unavailable. Discovery was not started.';return;}
+  if(busy||ingesting)return;if(project.value.trim().length<20){status.textContent=tr('Describe your project in at least 20 characters.');return;}
+  if(!storageAvailable){status.textContent=tr('Browser storage is unavailable. Discovery was not started.');return;}
   if(!updateDescription(project.value))return;
   const projectId=current().id, description=project.value, history=discoveryHistory(), b=$('#discover');
   let continuation=null;
   if(clarificationPending&&clarificationPending.projectId===projectId){
-    if(description!==clarificationPending.description||JSON.stringify(history)!==JSON.stringify(clarificationPending.history)){status.textContent='The project or history changed. Start a new discovery instead of continuing this one.';clarificationPending=null;render();return;}
-    const answer=$('#clarification-answer')?.value?.trim();if(!answer||answer.length>2000){status.textContent='Enter a clarification of up to 2,000 characters.';return;}
+    if(description!==clarificationPending.description||JSON.stringify(history)!==JSON.stringify(clarificationPending.history)){status.textContent=tr('The project or history changed. Start a new discovery instead of continuing this one.');clarificationPending=null;render();return;}
+    const answer=$('#clarification-answer')?.value?.trim();if(!answer||answer.length>2000){status.textContent=tr('Enter a clarification of up to 2,000 characters.');return;}
     continuation={discovery_id:clarificationPending.discoveryId,clarification:answer};clarificationPending=null;
   }
-  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;if($('#language-select'))$('#language-select').disabled=true;refreshProjects();status.textContent='Discovery is in progress…';
+  busy=true;b.disabled=true;b.textContent='Discovering opportunities\u2026';$('#discovery-activity').hidden=false;project.disabled=true;$('#project-file').disabled=true;$('#read-github').disabled=true;if($('#language-select'))$('#language-select').disabled=true;refreshProjects();status.textContent=tr('Discovery is in progress…');
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,language:window.NEXTWISE_LANGUAGE||'en',idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
-    const result=await response.json();if(!response.ok)throw new Error((result.message||'Discovery did not complete.')+(result.request_id?' Reference: '+result.request_id:''));
-    if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error('Discovery returned an invalid result.');
-    if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error('Discovery returned an invalid completion time.');
-    const items=result.recommendations.map(item=>cleanItem({...item,discovery_id:result.discovery_id}));if(items.some(x=>!x))throw Error('Discovery returned an invalid opportunity.');
+    const result=await response.json();if(!response.ok)throw new Error((result.message||tr('Discovery did not complete.'))+(result.request_id?' Reference: '+result.request_id:''));
+    if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error(tr('Discovery returned an invalid result.'));
+    if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error(tr('Discovery returned an invalid completion time.'));
+    const items=result.recommendations.map(item=>cleanItem({...item,discovery_id:result.discovery_id}));if(items.some(x=>!x))throw Error(tr('Discovery returned an invalid opportunity.'));
     if(result.clarifications.length&&typeof result.discovery_id==='string')clarificationPending={projectId,discoveryId:result.discovery_id,description,history};
     if(!commit(s=>{const p=s.projects.find(x=>x.id===projectId);if(!p)throw Error('Missing project');
       const additions=items.filter(x=>!p.records.some(r=>r.id===x.source_url));
@@ -229,9 +230,9 @@ $('#discover').onclick=async()=>{
       if(!result.clarifications.length)for(const item of items){let r=p.records.find(x=>x.id===item.source_url);if(!r){r=cleanRecord({id:item.source_url,item,innovation:item.innovation,decision:'seen',discoveredAt:result.completed_at});p.records.push(r);}else{r.item=item;r.innovation=item.innovation.slice(0,300);r.rediscoveredAt=result.completed_at;}}
       p.clarifications=result.clarifications.filter(x=>typeof x==='string').slice(0,2).map(x=>x.slice(0,300));
       if(!p.clarifications.length){p.understanding=result.understanding.slice(0,3000);p.latest=items.map(x=>x.source_url);p.latestDiscoveryAt=result.completed_at;p.latestDiscoveryId=validId(result.discovery_id)?result.discovery_id:'';}p.updatedAt=stamp();}))return;
-    render();status.textContent=result.notice|| (result.clarifications.length?'More context is needed.':items.length?'Potential opportunities are ready to review.':'No supported opportunities found.');
-  }catch(error){status.textContent=(error.message||'Discovery failed.')+' Previous successful discovery results remain visible.';}
-  finally{busy=false;b.disabled=false;b.textContent='Discover AI opportunities';$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;if($('#language-select'))$('#language-select').disabled=false;refreshProjects();}
+    render();status.textContent=result.notice|| (result.clarifications.length?tr('More context is needed.'):items.length?tr('Potential opportunities are ready to review.'):tr('No supported opportunities found.'));
+  }catch(error){status.textContent=(error.message||tr('Discovery failed.'))+tr(' Previous successful discovery results remain visible.');}
+  finally{busy=false;b.disabled=false;b.textContent=tr('Discover AI opportunities');$('#discovery-activity').hidden=true;project.disabled=false;$('#project-file').disabled=false;$('#read-github').disabled=false;if($('#language-select'))$('#language-select').disabled=false;refreshProjects();}
 };
 project.value=current().description;render();
 

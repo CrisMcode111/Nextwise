@@ -41,7 +41,97 @@
   try{const saved=localStorage.getItem('nextwise.language');language=['en','fr'].includes(saved)?saved:(navigator.language||'').toLowerCase().startsWith('fr')?'fr':'en';}
   catch(_){language=(navigator.language||'').toLowerCase().startsWith('fr')?'fr':'en';}
   window.NEXTWISE_LANGUAGE=language;document.documentElement.lang=language;
-  window.WhatNextI18n={t:key=>resources[language][key]||resources.en[key]||key};
+  const workspaceFr={
+    'Browser storage is unavailable. Existing data has been left intact; changes cannot be saved.':'Le stockage du navigateur est indisponible. Les données existantes sont conservées ; les modifications ne peuvent pas être enregistrées.',
+    'Saved workspace could not be read. Existing browser data has been left intact; changes cannot be saved.':'Impossible de lire l’espace enregistré. Les données existantes sont conservées ; les modifications ne peuvent pas être enregistrées.',
+    'Browser storage is unavailable. This change was not saved.':'Le stockage du navigateur est indisponible. Cette modification n’a pas été enregistrée.',
+    'Browser storage is full or unavailable. This change was not saved; your existing workspace is unchanged.':'Le stockage du navigateur est plein ou indisponible. Cette modification n’a pas été enregistrée ; votre espace existant reste inchangé.',
+    'Sending feedback…':'Envoi de l’avis…',
+    'Please do not include confidential project information in feedback.':'Veuillez ne pas inclure d’informations confidentielles sur votre projet dans votre avis.',
+    'Rate any dimension from 1 to 5, or skip it. Please do not include confidential information.':'Évaluez chaque dimension de 1 à 5 ou ignorez-la. Veuillez ne pas inclure d’informations confidentielles.',
+    'Remembered · Exploring':'Mémorisée · En cours d’exploration',
+    'An earlier decision was preserved, but the original recommendation and evidence are not available.':'Une décision antérieure a été conservée, mais la recommandation et ses sources ne sont plus disponibles.',
+    'Recent development (source claim; not independently verified)':'Développement récent (selon la source ; non vérifié indépendamment)',
+    'Established opportunity':'Piste établie','Novelty not established':'Nouveauté non établie',
+    'Use the existing evidence and next action above to investigate. Notes stay in this browser.':'Utilisez les sources et la prochaine action ci-dessus pour votre investigation. Les notes restent dans ce navigateur.',
+    'No separate prerequisites were supplied. Review feasibility and integration effort above.':'Aucun prérequis distinct n’a été fourni. Examinez la faisabilité et l’effort d’intégration ci-dessus.',
+    'Dismissed. You can undo this in Dismissed opportunities.':'Piste écartée. Vous pouvez annuler ce choix dans les pistes écartées.',
+    'Answer the questions above, then select Discover to continue this discovery. The continuation expires after 30 minutes.':'Répondez aux questions ci-dessus, puis choisissez Découvrir pour poursuivre cette recherche. La possibilité de poursuivre expire après 30 minutes.',
+    'Discovery reflects the information available at the time of research. Results may differ when a new discovery is performed.':'La recherche reflète les informations disponibles au moment de son exécution. Les résultats peuvent varier lors d’une nouvelle recherche.',
+    'No supported opportunities found in this discovery.':'Aucune piste étayée trouvée dans cette recherche.',
+    'Your latest discovery results will appear here.':'Les résultats de votre dernière recherche apparaîtront ici.',
+    'These older decisions could not be reliably associated with a project. Their original details are unavailable.':'Ces anciennes décisions n’ont pas pu être associées de façon fiable à un projet. Leurs détails d’origine ne sont pas disponibles.',
+    'Reading public repository…':'Lecture du dépôt public…',
+    'The project or history changed. Start a new discovery instead of continuing this one.':'Le projet ou son historique a changé. Lancez une nouvelle recherche au lieu de poursuivre celle-ci.',
+    'Discovery returned an invalid result.':'La recherche a renvoyé un résultat invalide.',
+    'Discovery returned an invalid completion time.':'La recherche a renvoyé une date de fin invalide.',
+    'Discovery returned an invalid opportunity.':'La recherche a renvoyé une piste invalide.',
+    ' Previous successful discovery results remain visible.':' Les résultats de la dernière recherche réussie restent visibles.',
+    'Untitled project':'Projet sans titre','Source':'Source','Original source':'Source originale',
+    'Dismissed':'Écartée','Exploring':'En cours d’exploration','Remembered':'Mémorisée','Active':'Active',
+    'What it could improve':'Ce que cette piste pourrait améliorer','How':'Comment',
+    'View full analysis':'Voir l’analyse complète','First discovery time unavailable.':'Date de première découverte indisponible.',
+    'Novelty':'Nouveauté','Why it matters':'Pourquoi cette piste compte','How to apply':'Comment l’appliquer',
+    'Why this opportunity':'Pourquoi cette piste','Feasibility':'Faisabilité','Cost':'Coût',
+    'Integration effort':'Effort d’intégration','Uncertainty':'Incertitude','Next action':'Prochaine action',
+    'Publication date: not verified.':'Date de publication : non vérifiée.',
+    'Your investigation':'Votre investigation','Prerequisites':'Prérequis','Investigation notes':'Notes d’investigation',
+    'Progress':'Avancement','Not started':'Non commencé','Investigating':'En cours','Completed':'Terminé',
+    'Save notes and progress':'Enregistrer les notes et l’avancement','Investigation notes saved.':'Notes d’investigation enregistrées.',
+    'Undo dismissal':'Annuler le rejet','Dismissal undone.':'Rejet annulé.','Remember':'Mémoriser',
+    'Remembered in this browser.':'Mémorisée dans ce navigateur.','Explore':'Explorer',
+    'Exploration opened.':'Exploration ouverte.','Dismiss':'Écarter','Remove from saved':'Retirer des éléments enregistrés',
+    'Removed from saved opportunities.':'Piste retirée des éléments enregistrés.',
+    'Project understanding':'Compréhension du projet','Your clarification':'Votre précision',
+    'Discovery results':'Résultats de la recherche','No active opportunities in the latest discovery.':'Aucune piste active dans la dernière recherche.',
+    'No saved or exploring opportunities yet.':'Aucune piste enregistrée ou en cours d’exploration.',
+    'No dismissed opportunities.':'Aucune piste écartée.','Project changed.':'Projet modifié.',
+    'New project created.':'Nouveau projet créé.','Review the extracted text before discovery.':'Vérifiez le texte extrait avant la recherche.',
+    'Repository could not be read.':'Impossible de lire le dépôt.',
+    'Describe your project in at least 20 characters.':'Décrivez votre projet en au moins 20 caractères.',
+    'Browser storage is unavailable. Discovery was not started.':'Le stockage du navigateur est indisponible. La recherche n’a pas été lancée.',
+    'Enter a clarification of up to 2,000 characters.':'Saisissez une précision de 2 000 caractères maximum.',
+    'Discovery is in progress…':'Recherche en cours…','Discover AI opportunities':'Découvrir des pistes IA',
+    'Discovery did not complete.':'La recherche n’a pas abouti.','Discovery failed.':'La recherche a échoué.',
+    'More context is needed.':'Davantage de contexte est nécessaire.','Potential opportunities are ready to review.':'Des pistes potentielles sont prêtes à examiner.',
+    'No supported opportunities found.':'Aucune piste étayée trouvée.',
+    'Share optional feedback':'Donner un avis facultatif','Reason':'Motif','Choose a reason':'Choisir un motif',
+    'Already known':'Déjà connue','Already implemented':'Déjà mise en œuvre','Not relevant':'Non pertinente',
+    'Too expensive':'Trop coûteuse','Too complex':'Trop complexe','Insufficient evidence':'Sources insuffisantes',
+    'Insufficient novelty':'Nouveauté insuffisante','Valuable and worth exploring':'Utile et à explorer',
+    'Optional comment (up to 500 characters)':'Commentaire facultatif (500 caractères maximum)',
+    'Send feedback':'Envoyer l’avis','Choose a reason or skip feedback.':'Choisissez un motif ou ignorez cette étape.',
+    'Rate this discovery (optional)':'Évaluer cette recherche (facultatif)','Overall usefulness':'Utilité globale',
+    'Relevance':'Pertinence','Novelty to you':'Nouveauté pour vous','Actionability':'Possibilité d’agir',
+    'Skip':'Ignorer','Save':'Enregistrer','Thank you. Your feedback was saved.':'Merci. Votre avis a été enregistré.',
+    'Feedback could not be saved. Your discovery remains available.':'Impossible d’enregistrer votre avis. Votre recherche reste disponible.'
+  };
+  window.WhatNextI18n={t:key=>resources[language][key]||resources.en[key]||key,
+    ui:text=>language==='fr'?(workspaceFr[text]||text):text};
+  // Only fixed interface nodes are translated. Never inspect project content,
+  // model responses or source quotations for text to replace.
+  if(language==='fr'){
+    const fixed=[
+      ['.topbar > span','Voir plus loin. Décider mieux.'],
+      ['.signature-copy .eyebrow','L’INTELLIGENCE EN MOUVEMENT'],
+      ['#signature-heading','Découvrez ce qui pourrait faire avancer votre projet.'],
+      ['.signature-copy .copy','WhatNext Lens trouve et évalue des pistes pertinentes pour votre projet, explique leur valeur potentielle et vous aide à choisir celles qui méritent votre attention.'],
+      ['.signature-footnote','Votre projet définit la direction.'],
+      ['.project-panel h2','Votre projet'],['label[for="project-select"]','Projet de l’espace de travail'],
+      ['#new-project','Nouveau projet'],['.project-panel > p.meta:first-of-type','Modifiez cette description pour mettre à jour le projet actuel. Choisissez Nouveau projet pour créer un autre projet.'],
+      ['label[for="project-text"]','Projet, objectifs, capacités actuelles et limites'],
+      ['label[for="project-file"]','Ou choisissez un fichier PDF ou TXT'],
+      ['label[for="github-url"]','Ou saisissez l’URL d’un dépôt GitHub public'],['#read-github','Lire le dépôt'],
+      ['label[for="access-code"]','Code d’accès à l’espace de travail'],['#discover','Découvrir des pistes IA'],
+      ['#discovery-activity strong','Exploration des possibilités de votre projet'],['#discovery-activity p','Recherche en cours.'],
+      ['#workspace-heading','Votre espace de pistes'],['.workspace > p.meta','Retrouvez ici votre travail enregistré sans relancer la recherche.'],
+      ['footer span','Vos sources. Votre prochaine étape. Votre choix.']
+    ];
+    for(const [selector,value] of fixed){const node=document.querySelector(selector);if(node)node.textContent=value;}
+    const select=document.querySelector('#project-select');if(select)select.setAttribute('aria-label','Projet de l’espace de travail');
+    const disclosure=document.querySelectorAll('.project-panel > p.meta')[1];
+    if(disclosure)disclosure.textContent='Les fichiers sont lus dans votre navigateur. Le texte du projet et un bref historique des recommandations et décisions sont envoyés au fournisseur IA configuré pendant la recherche. Les requêtes de recherche sont envoyées au fournisseur de recherche. Votre espace est stocké uniquement dans ce navigateur ; il n’est pas synchronisé entre appareils ou adresses de déploiement.';
+  }
   const label=document.createElement('label');label.textContent=resources[language].language+' ';
   const select=document.createElement('select');select.id='language-select';select.setAttribute('aria-label',resources[language].language);
   for(const [code,name] of [['en','English'],['fr','Français']]){const option=document.createElement('option');option.value=code;option.textContent=name;option.selected=code===language;select.append(option);}
