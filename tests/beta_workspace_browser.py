@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/cases-page': value={'cases':[]}
+            elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
                 'evaluation_criteria':'baseline comparison','experiment_outcome':'pending','rollback_reference':'v1',
@@ -111,6 +112,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Modifier le brouillon').click()")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview textarea')].some(x=>x.value==='Synthetic finding')")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Enregistrer le brouillon')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Charger l') && x.textContent.includes('historique')).click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')")
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:

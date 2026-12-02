@@ -55,6 +55,7 @@
     'Observation':'Observation','Engine version':'Version du moteur','Feedback observations':'Observations issues des avis'});
   Object.assign(french,{'Edit draft':'Modifier le brouillon','Save draft':'Enregistrer le brouillon','Cancel edit':'Annuler la modification'});
   Object.assign(french,{'Showing up to 100 records per page.':'Affichage de 100 dossiers maximum par page.'});
+  Object.assign(french,{'Administrative audit':'Historique administratif','Load audit history':'Charger l’historique','Audit history could not be loaded.':'Impossible de charger l’historique.','Actor':'Auteur','Target user':'Utilisateur concerné','Details':'Détails','Time':'Date et heure'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -205,6 +206,15 @@
         const response=await fetch(editing?'/api/admin/evolution-edit':'/api/admin/evolution-create',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
         if(!response.ok)throw Error();cancel.onclick();await showRecords.onclick();
       }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');}finally{create.disabled=false;}};
+      add('h2','Administrative audit',overview);
+      const audit=add('div','',overview),showAudit=add('button','Load audit history',overview);showAudit.type='button';showAudit.className='button quiet';let auditCursor=null;
+      showAudit.onclick=async()=>{showAudit.disabled=true;audit.replaceChildren();try{
+        const response=await fetch('/api/admin/audit-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(auditCursor||{after_time:null,after_user:null})});
+        if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.audit))throw Error();
+        add('p','Showing up to 100 records per page.',audit);
+        for(const entry of result.audit){const item=add('div','',audit);row(item,'Time',entry.created_at);row(item,'Actor',entry.actor_id);row(item,'Target user',entry.target_user_id);row(item,'Action',entry.action);row(item,'Details',JSON.stringify(entry.details));}
+        if(result.next){const next=add('button','Next page',audit);next.type='button';next.onclick=()=>{auditCursor=result.next;return showAudit.onclick();};}
+      }catch(_){status.textContent=tr('Audit history could not be loaded.');}finally{showAudit.disabled=false;}};
       row(overview,'Cases open or under review',data.open_investigations);shutdown.hidden=false;shutdown.disabled=!s.discovery_enabled;status.textContent=tr('Overview updated.');
     }catch(_){status.textContent=tr('Administration is unavailable. Sign in with the configured owner account and try again.');}
   }

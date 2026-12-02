@@ -219,6 +219,18 @@ class PackagedHTTPTests(unittest.TestCase):
                     self.assertLessEqual(len(page[key]),100)
                     seen.extend(item['id'] for item in page[key]);cursor=page['next']
                 self.assertEqual(len(seen),206);self.assertEqual(len(set(seen)),206)
+            cursor={'after_time':None,'after_user':None}
+            self.assertEqual(post('admin_audit_page',cursor,'fixture-other')[0],403)
+            self.assertEqual(post('admin_audit_page',cursor,origin='https://attacker.example')[0],403)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into whatnext_private.admin_audit(actor_id,action,details) select %s,'test',%s::jsonb from generate_series(1,205)",(self.user,json.dumps({'previous':1,'private':'do not expose'})))
+            audits=[]
+            while cursor is not None:
+                code,page=post('admin_audit_page',cursor);self.assertEqual(code,200)
+                self.assertLessEqual(len(page['audit']),100);audits.extend(page['audit']);cursor=page['next']
+            self.assertGreaterEqual(len(audits),205)
+            self.assertEqual(len(audits),len({item['id'] for item in audits}))
+            self.assertTrue(all('private' not in item['details'] for item in audits))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):
