@@ -231,6 +231,21 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertGreaterEqual(len(audits),205)
             self.assertEqual(len(audits),len({item['id'] for item in audits}))
             self.assertTrue(all('private' not in item['details'] for item in audits))
+            request_export={'user_id':self.user,'kind':'discoveries','after_time':None,'after_user':None}
+            self.assertEqual(post('admin_account_export',request_export,'fixture-other')[0],403)
+            self.assertEqual(post('admin_account_export',request_export,origin='https://attacker.example')[0],403)
+            code,exported=post('admin_account_export',request_export);self.assertEqual(code,200)
+            self.assertEqual(len(exported['records']),1)
+            self.assertNotIn('request_digest',exported['records'][0])
+            self.assertEqual(post('admin_account_export',{**request_export,'user_id':self.other})[1]['records'],[])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,205)",(result['discovery_id'],self.user))
+            cursor={'after_time':None,'after_user':None};events=[]
+            while cursor is not None:
+                code,page=post('admin_account_export',{'user_id':self.user,'kind':'feedback',**cursor});self.assertEqual(code,200)
+                self.assertLessEqual(len(page['records']),100);events.extend(page['records']);cursor=page['next']
+            self.assertEqual(len(events),206);self.assertEqual(len(events),len({e['id'] for e in events}))
+            self.assertTrue(all('idempotency_key' not in e for e in events))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

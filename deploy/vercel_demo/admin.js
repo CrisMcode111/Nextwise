@@ -56,6 +56,7 @@
   Object.assign(french,{'Edit draft':'Modifier le brouillon','Save draft':'Enregistrer le brouillon','Cancel edit':'Annuler la modification'});
   Object.assign(french,{'Showing up to 100 records per page.':'Affichage de 100 dossiers maximum par page.'});
   Object.assign(french,{'Administrative audit':'Historique administratif','Load audit history':'Charger l’historique','Audit history could not be loaded.':'Impossible de charger l’historique.','Actor':'Auteur','Target user':'Utilisateur concerné','Details':'Détails','Time':'Date et heure'});
+  Object.assign(french,{'Account data export':'Export des donn\u00e9es du compte','User ID':'Identifiant utilisateur','Load JSON page':'Charger une page JSON','Download JSON':'T\u00e9l\u00e9charger le JSON','Account':'Compte','Discoveries':'Recherches','Feedback':'Avis','Export could not be loaded.':'Impossible de charger l\u2019export.','Export includes account, discovery and feedback records only; browser-local projects and authentication provider data are separate.':'L\u2019export inclut uniquement le compte, les recherches et les avis ; les projets locaux et les donn\u00e9es du fournisseur d\u2019authentification sont distincts.'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -206,6 +207,21 @@
         const response=await fetch(editing?'/api/admin/evolution-edit':'/api/admin/evolution-create',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
         if(!response.ok)throw Error();cancel.onclick();await showRecords.onclick();
       }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');}finally{create.disabled=false;}};
+      add('h2','Account data export',overview);
+      add('p','Export includes account, discovery and feedback records only; browser-local projects and authentication provider data are separate.',overview);
+      const exportUser=document.createElement('input');exportUser.maxLength=36;add('label','User ID',overview).append(exportUser);
+      const exportKind=document.createElement('select');for(const [kind,label] of [['account','Account'],['discoveries','Discoveries'],['feedback','Feedback']]){const option=add('option',label,exportKind);option.value=kind;}overview.append(exportKind);
+      const exportArea=add('div','',overview),exportButton=add('button','Load JSON page',overview);exportButton.type='button';exportButton.className='button quiet';let exportCursor=null,exportIdentity=null;
+      exportButton.onclick=async()=>{exportButton.disabled=true;exportArea.replaceChildren();try{
+        const identity=exportUser.value+'|'+exportKind.value;if(identity!==exportIdentity){exportCursor=null;exportIdentity=identity;}
+        const response=await fetch('/api/admin/account-export',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({user_id:exportUser.value,kind:exportKind.value,after_time:exportCursor?.after_time||null,after_user:exportCursor?.after_user||null})});
+        if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.records))throw Error();
+        const raw=JSON.stringify(result,null,2);add('pre',raw,exportArea);
+        const download=add('button','Download JSON',exportArea);download.type='button';download.onclick=()=>{
+          const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='whatnext-account-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+        if(result.next){const next=add('button','Next page',exportArea);next.type='button';next.onclick=()=>{exportCursor=result.next;return exportButton.onclick();};}
+      }catch(_){status.textContent=tr('Export could not be loaded.');}finally{exportButton.disabled=false;}};
       add('h2','Administrative audit',overview);
       const audit=add('div','',overview),showAudit=add('button','Load audit history',overview);showAudit.type='button';showAudit.className='button quiet';let auditCursor=null;
       showAudit.onclick=async()=>{showAudit.disabled=true;audit.replaceChildren();try{

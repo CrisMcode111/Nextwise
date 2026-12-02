@@ -36,6 +36,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/admin/cases','destination':'/api/index?route=admin_cases'},
                         {'source':'/api/admin/cases-page','destination':'/api/index?route=admin_cases_page'},
                         {'source':'/api/admin/audit-page','destination':'/api/index?route=admin_audit_page'},
+                        {'source':'/api/admin/account-export','destination':'/api/index?route=admin_account_export'},
                         {'source':'/api/admin/evolutions-page','destination':'/api/index?route=admin_evolutions_page'},
                         {'source':'/api/admin/case-review','destination':'/api/index?route=admin_case_review'},
                         {'source':'/api/admin/evolutions','destination':'/api/index?route=admin_evolutions'},
