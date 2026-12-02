@@ -238,6 +238,18 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(len(exported['records']),1)
             self.assertNotIn('request_digest',exported['records'][0])
             self.assertEqual(post('admin_account_export',{**request_export,'user_id':self.other})[1]['records'],[])
+            # Begin a fresh rate window for the separate synthetic export scenario.
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            for kind in ('recommendations','attempts'):
+                request_metadata={**request_export,'kind':kind}
+                self.assertEqual(post('admin_account_export',request_metadata,'fixture-other')[0],403)
+                code,page=post('admin_account_export',request_metadata);self.assertEqual(code,200)
+                self.assertEqual(len(page['records']),1)
+                self.assertEqual(page['records'][0]['discovery_id'],result['discovery_id'])
+                self.assertEqual(post('admin_account_export',{**request_metadata,'user_id':self.other})[1]['records'],[])
+                self.assertNotIn('lease_id',page['records'][0])
+                if kind=='attempts': self.assertEqual(len(page['records'][0]['model_usage']),2)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,205)",(result['discovery_id'],self.user))
             cursor={'after_time':None,'after_user':None};events=[]

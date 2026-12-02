@@ -57,6 +57,7 @@
   Object.assign(french,{'Showing up to 100 records per page.':'Affichage de 100 dossiers maximum par page.'});
   Object.assign(french,{'Administrative audit':'Historique administratif','Load audit history':'Charger l’historique','Audit history could not be loaded.':'Impossible de charger l’historique.','Actor':'Auteur','Target user':'Utilisateur concerné','Details':'Détails','Time':'Date et heure'});
   Object.assign(french,{'Account data export':'Export des donn\u00e9es du compte','User ID':'Identifiant utilisateur','Load JSON page':'Charger une page JSON','Download JSON':'T\u00e9l\u00e9charger le JSON','Account':'Compte','Discoveries':'Recherches','Feedback':'Avis','Export could not be loaded.':'Impossible de charger l\u2019export.','Export includes account, discovery and feedback records only; browser-local projects and authentication provider data are separate.':'L\u2019export inclut uniquement le compte, les recherches et les avis ; les projets locaux et les donn\u00e9es du fournisseur d\u2019authentification sont distincts.'});
+  Object.assign(french,{'Recommendation metadata':'M\u00e9tadonn\u00e9es des recommandations','Attempt metadata':'M\u00e9tadonn\u00e9es des tentatives','Export includes account, discovery, feedback, recommendation and attempt metadata; browser-local projects and authentication provider data are separate.':'L\u2019export inclut les donn\u00e9es du compte, des recherches, des avis, des recommandations et des tentatives ; les projets locaux et les donn\u00e9es du fournisseur d\u2019authentification sont distincts.'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -208,9 +209,9 @@
         if(!response.ok)throw Error();cancel.onclick();await showRecords.onclick();
       }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');}finally{create.disabled=false;}};
       add('h2','Account data export',overview);
-      add('p','Export includes account, discovery and feedback records only; browser-local projects and authentication provider data are separate.',overview);
+      add('p','Export includes account, discovery, feedback, recommendation and attempt metadata; browser-local projects and authentication provider data are separate.',overview);
       const exportUser=document.createElement('input');exportUser.maxLength=36;add('label','User ID',overview).append(exportUser);
-      const exportKind=document.createElement('select');for(const [kind,label] of [['account','Account'],['discoveries','Discoveries'],['feedback','Feedback']]){const option=add('option',label,exportKind);option.value=kind;}overview.append(exportKind);
+      const exportKind=document.createElement('select');for(const [kind,label] of [['account','Account'],['discoveries','Discoveries'],['feedback','Feedback'],['recommendations','Recommendation metadata'],['attempts','Attempt metadata']]){const option=add('option',label,exportKind);option.value=kind;}overview.append(exportKind);
       const exportArea=add('div','',overview),exportButton=add('button','Load JSON page',overview);exportButton.type='button';exportButton.className='button quiet';let exportCursor=null,exportIdentity=null;
       exportButton.onclick=async()=>{exportButton.disabled=true;exportArea.replaceChildren();try{
         const identity=exportUser.value+'|'+exportKind.value;if(identity!==exportIdentity){exportCursor=null;exportIdentity=identity;}

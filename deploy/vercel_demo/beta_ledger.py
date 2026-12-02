@@ -61,7 +61,8 @@ class Ledger:
                           (actor,values['id'],values['version'],values['decision']))[0]
 
     def admin_account_export(self, values):
-        return self._call('select whatnext_private.admin_account_export(%s,%s,%s,%s)',
+        function='admin_account_metadata_export' if values['kind'] in ('recommendations','attempts') else 'admin_account_export'
+        return self._call('select whatnext_private.'+function+'(%s,%s,%s,%s)',
                           (values['user_id'],values['kind'],values['after_time'],values['after_user']))[0]
 
     def admin_review_page(self, kind, after_time, after_id):

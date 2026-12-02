@@ -174,7 +174,7 @@ class handler(BaseHTTPRequestHandler):
                     if any(not isinstance(values[k],str) or len(values[k])>1000 for k in ('hypothesis','resolution')): raise ValueError()
                     values['id']=str(uuid.UUID(values['id']))
                 elif route=='admin_account_export':
-                    if not isinstance(values,dict) or set(values)!={'user_id','kind','after_time','after_user'} or values['kind'] not in ('account','discoveries','feedback'): raise ValueError()
+                    if not isinstance(values,dict) or set(values)!={'user_id','kind','after_time','after_user'} or values['kind'] not in ('account','discoveries','feedback','recommendations','attempts'): raise ValueError()
                     values['user_id']=str(uuid.UUID(values['user_id']))
                     if (values['after_time'] is None)!=(values['after_user'] is None) or (values['kind']=='account' and values['after_time'] is not None): raise ValueError()
                     if values['after_time'] is not None:
