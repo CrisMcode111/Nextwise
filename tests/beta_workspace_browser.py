@@ -28,8 +28,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
-            elif self.path=='/api/admin/cases': value={'cases':[]}
-            elif self.path=='/api/admin/evolutions': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
+            elif self.path=='/api/admin/cases-page': value={'cases':[]}
+            elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
                 'evaluation_criteria':'baseline comparison','experiment_outcome':'pending','rollback_reference':'v1',
                 'approval_state':'draft','record_version':1}]}

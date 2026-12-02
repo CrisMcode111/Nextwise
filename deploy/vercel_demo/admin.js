@@ -54,6 +54,7 @@
     'Approval requires a human-validated case and complete experiment and rollback details.':'L’approbation nécessite un dossier validé par une personne et des détails complets sur l’expérience et le retour arrière.',
     'Observation':'Observation','Engine version':'Version du moteur','Feedback observations':'Observations issues des avis'});
   Object.assign(french,{'Edit draft':'Modifier le brouillon','Save draft':'Enregistrer le brouillon','Cancel edit':'Annuler la modification'});
+  Object.assign(french,{'Showing up to 100 records per page.':'Affichage de 100 dossiers maximum par page.'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -142,10 +143,11 @@
       add('h2','Investigation review',overview);
       add('p','Observations are signals, not confirmed defects. Do not enter private project information.',overview);
       const cases=add('div','',overview),showCases=add('button','Load cases',overview);showCases.type='button';showCases.className='button quiet';
+      let caseCursor=null;
       showCases.onclick=async()=>{showCases.disabled=true;cases.replaceChildren();try{
-        const response=await fetch('/api/admin/cases',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        const response=await fetch('/api/admin/cases-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(caseCursor||{after_time:null,after_user:null})});
         if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.cases))throw Error();
-        add('p','Showing the 100 most recent cases.',cases);
+        add('p','Showing up to 100 records per page.',cases);
         for(const c of result.cases){const item=add('div','',cases);row(item,c.investigator,c.trigger);row(item,'Observation',c.observation);
           row(item,'Engine version',c.engine_version);row(item,'Feedback observations',c.feedback_count);
           const select=document.createElement('select');for(const state of ['open','under_review','confirmed','rejected','inconclusive','resolved']){
@@ -163,6 +165,7 @@
             if(!saved.ok)throw Error();await showCases.onclick();
           }catch(_){status.textContent=tr('Case could not be saved. Refresh and retry.');saveCase.disabled=false;}};
         }
+        if(result.next){const next=add('button','Next page',cases);next.type='button';next.onclick=()=>{caseCursor=result.next;return showCases.onclick();};}
       }catch(_){status.textContent=tr('Cases could not be loaded.');}finally{showCases.disabled=false;}};
       add('h2','Evolution records',overview);
       add('p','Approval requires a human-validated case and complete experiment and rollback details.',overview);
@@ -174,10 +177,11 @@
       let editing=null;const cancel=add('button','Cancel edit',overview);cancel.type='button';cancel.className='button quiet';cancel.hidden=true;
       cancel.onclick=()=>{editing=null;create.textContent=tr('Create draft');cancel.hidden=true;for(const field of Object.values(fields))field.value='';};
       const records=add('div','',overview),showRecords=add('button','Load records',overview);showRecords.type='button';showRecords.className='button quiet';
+      let recordCursor=null;
       showRecords.onclick=async()=>{showRecords.disabled=true;records.replaceChildren();try{
-        const response=await fetch('/api/admin/evolutions',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        const response=await fetch('/api/admin/evolutions-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(recordCursor||{after_time:null,after_user:null})});
         if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.records))throw Error();
-        add('p','Showing the 100 most recent cases.',records);
+        add('p','Showing up to 100 records per page.',records);
         for(const record of result.records){const item=add('div','',records);
           for(const [label,key] of [['Case ID','case_id'],['Record type','record_type'],['Generalized finding','generalized_finding'],
             ['Affected component','affected_component'],['Baseline version','baseline_version'],['Candidate version','candidate_version'],
@@ -194,6 +198,7 @@
                 body:JSON.stringify({id:record.id,version:record.record_version,decision})});if(!response.ok)throw Error();await showRecords.onclick();
             }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');button.disabled=false;}};}
         }
+        if(result.next){const next=add('button','Next page',records);next.type='button';next.onclick=()=>{recordCursor=result.next;return showRecords.onclick();};}
       }catch(_){status.textContent=tr('Records could not be loaded.');}finally{showRecords.disabled=false;}};
       create.onclick=async()=>{create.disabled=true;try{const values={};for(const [key,field] of Object.entries(fields))values[key]=field.value;
         if(editing)Object.assign(values,editing);

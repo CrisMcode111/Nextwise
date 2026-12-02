@@ -150,7 +150,7 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Request origin is not allowed.'}); return
             length=int(self.headers.get('Content-Length','0'))
             values=None
-            if route in ('admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide','admin_evolution_edit'):
+            if route in ('admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_cases_page','admin_evolutions_page'):
                 if not 0<length<=(8192 if route in ('admin_evolution_create','admin_evolution_edit') else 4096 if route=='admin_case_review' else 1024) or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
                 values=json.loads(self.rfile.read(length).decode('utf-8'))
                 if route=='admin_limits':
@@ -173,7 +173,7 @@ class handler(BaseHTTPRequestHandler):
                     if values['status'] not in ('open','under_review','confirmed','rejected','inconclusive','resolved'): raise ValueError()
                     if any(not isinstance(values[k],str) or len(values[k])>1000 for k in ('hypothesis','resolution')): raise ValueError()
                     values['id']=str(uuid.UUID(values['id']))
-                elif route=='admin_users_page':
+                elif route in ('admin_users_page','admin_cases_page','admin_evolutions_page'):
                     if not isinstance(values,dict) or set(values)!={'after_time','after_user'}: raise ValueError()
                     if (values['after_time'] is None)!=(values['after_user'] is None): raise ValueError()
                     if values['after_time'] is not None:
@@ -209,6 +209,11 @@ class handler(BaseHTTPRequestHandler):
                 if not ledger.admin_set_registration(str(user),values['version'],values['enabled'],legal_approved):
                     self.respond(409,{'message':'Settings changed. Refresh and retry.'}); return
                 self.respond(200,{'updated':True}); return
+            if route in ('admin_cases_page','admin_evolutions_page'):
+                kind='cases' if route=='admin_cases_page' else 'records'
+                items=ledger.admin_review_page(kind,values['after_time'],values['after_user'])
+                more=len(items)>100;items=items[:100];last=items[-1] if more else None
+                self.respond(200,{kind:items,'next':{'after_time':last['created_at'],'after_user':last['id']} if last else None}); return
             if route=='admin_evolutions':
                 self.respond(200,{'records':ledger.admin_evolutions(),'limit':100}); return
             if route=='admin_evolution_create':
@@ -281,7 +286,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit'):
+        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_cases_page','admin_evolutions_page'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return

@@ -207,6 +207,18 @@ class PackagedHTTPTests(unittest.TestCase):
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select status from whatnext_private.beta_users where user_id=%s',(self.user,)).fetchone()[0],'waiting')
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='user_state_changed'",(self.user,)).fetchone()[0],2)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into whatnext_private.investigation_cases(investigator,trigger_code,engine_version,observation) select 'evidence','synthetic','test','synthetic' from generate_series(1,205)")
+                conn.execute("insert into whatnext_private.evolution_records(case_id,record_type) select %s,'synthetic' from generate_series(1,205)",(case['id'],))
+            for route,key in [('admin_cases_page','cases'),('admin_evolutions_page','records')]:
+                cursor={'after_time':None,'after_user':None};seen=[]
+                self.assertEqual(post(route,cursor,'fixture-other')[0],403)
+                self.assertEqual(post(route,cursor,origin='https://attacker.example')[0],403)
+                while cursor is not None:
+                    code,page=post(route,cursor);self.assertEqual(code,200)
+                    self.assertLessEqual(len(page[key]),100)
+                    seen.extend(item['id'] for item in page[key]);cursor=page['next']
+                self.assertEqual(len(seen),206);self.assertEqual(len(set(seen)),206)
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

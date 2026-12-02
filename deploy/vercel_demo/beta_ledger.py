@@ -60,6 +60,10 @@ class Ledger:
         return self._call('select whatnext_private.admin_decide_evolution(%s,%s,%s,%s)',
                           (actor,values['id'],values['version'],values['decision']))[0]
 
+    def admin_review_page(self, kind, after_time, after_id):
+        function={'cases':'admin_cases_page','records':'admin_evolutions_page'}[kind]
+        return self._call('select whatnext_private.'+function+'(%s,%s)', (after_time,after_id))[0]
+
     def admin_cases(self):
         return self._call('select whatnext_private.admin_cases()', ())[0]
 
