@@ -27,7 +27,13 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
-            elif self.path=='/api/admin/users': value={'users':[{'user_id':USER,'status':'admitted'}]}
+            elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
+            elif self.path=='/api/admin/cases': value={'cases':[]}
+            elif self.path=='/api/admin/evolutions': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
+                'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
+                'evaluation_criteria':'baseline comparison','experiment_outcome':'pending','rollback_reference':'v1',
+                'approval_state':'draft','record_version':1}]}
+            elif self.path=='/api/admin/evolution-edit': value={'updated':True}
             elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
                 release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
@@ -96,6 +102,15 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('%s')"%USER):break
             time.sleep(.1)
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Suspendre')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les dossiers' && x.onclick).click()")
+        # Two controls share the label; select the evolution section's final load button.
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].filter(x=>x.textContent==='Charger les dossiers').at(-1).click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Synthetic finding')"):break
+            time.sleep(.1)
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Modifier le brouillon').click()")
+        assert browser.evaluate("[...document.querySelectorAll('#admin-overview textarea')].some(x=>x.value==='Synthetic finding')")
+        assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Enregistrer le brouillon')")
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:

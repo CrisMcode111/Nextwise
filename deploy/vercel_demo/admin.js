@@ -53,6 +53,7 @@
     'Record could not be saved. Check its fields and retry.':'Impossible d’enregistrer le dossier. Vérifiez les champs et réessayez.',
     'Approval requires a human-validated case and complete experiment and rollback details.':'L’approbation nécessite un dossier validé par une personne et des détails complets sur l’expérience et le retour arrière.',
     'Observation':'Observation','Engine version':'Version du moteur','Feedback observations':'Observations issues des avis'});
+  Object.assign(french,{'Edit draft':'Modifier le brouillon','Save draft':'Enregistrer le brouillon','Cancel edit':'Annuler la modification'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -170,6 +171,8 @@
         ['Evaluation criteria','criteria',1000],['Experiment outcome','outcome',1000],['Rollback reference','rollback',200]]){
         const field=document.createElement(max>200?'textarea':'input');field.maxLength=max;add('label',label,overview).append(field);fields[key]=field;}
       const create=add('button','Create draft',overview);create.type='button';create.className='button quiet';
+      let editing=null;const cancel=add('button','Cancel edit',overview);cancel.type='button';cancel.className='button quiet';cancel.hidden=true;
+      cancel.onclick=()=>{editing=null;create.textContent=tr('Create draft');cancel.hidden=true;for(const field of Object.values(fields))field.value='';};
       const records=add('div','',overview),showRecords=add('button','Load records',overview);showRecords.type='button';showRecords.className='button quiet';
       showRecords.onclick=async()=>{showRecords.disabled=true;records.replaceChildren();try{
         const response=await fetch('/api/admin/evolutions',{method:'POST',credentials:'same-origin',cache:'no-store'});
@@ -179,6 +182,12 @@
           for(const [label,key] of [['Case ID','case_id'],['Record type','record_type'],['Generalized finding','generalized_finding'],
             ['Affected component','affected_component'],['Baseline version','baseline_version'],['Candidate version','candidate_version'],
             ['Evaluation criteria','evaluation_criteria'],['Experiment outcome','experiment_outcome'],['Rollback reference','rollback_reference'],['Status','approval_state']])row(item,label,record[key]);
+          if(record.approval_state==='draft'){
+            const edit=add('button','Edit draft',item);edit.type='button';edit.className='button quiet';edit.onclick=()=>{
+              editing={id:record.id,version:record.record_version};
+              for(const [key,column] of Object.entries({case_id:'case_id',record_type:'record_type',finding:'generalized_finding',component:'affected_component',baseline:'baseline_version',candidate:'candidate_version',criteria:'evaluation_criteria',outcome:'experiment_outcome',rollback:'rollback_reference'})) fields[key].value=record[column]||'';
+              create.textContent=tr('Save draft');cancel.hidden=false;fields.case_id.focus();};
+          }
           if(record.approval_state==='draft')for(const [decision,label] of [['approved','Approve'],['rejected','Reject']]){
             const button=add('button',label,item);button.type='button';button.className='button quiet';button.onclick=async()=>{button.disabled=true;try{
               const response=await fetch('/api/admin/evolution-decide',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
@@ -187,8 +196,9 @@
         }
       }catch(_){status.textContent=tr('Records could not be loaded.');}finally{showRecords.disabled=false;}};
       create.onclick=async()=>{create.disabled=true;try{const values={};for(const [key,field] of Object.entries(fields))values[key]=field.value;
-        const response=await fetch('/api/admin/evolution-create',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
-        if(!response.ok)throw Error();await showRecords.onclick();
+        if(editing)Object.assign(values,editing);
+        const response=await fetch(editing?'/api/admin/evolution-edit':'/api/admin/evolution-create',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
+        if(!response.ok)throw Error();cancel.onclick();await showRecords.onclick();
       }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');}finally{create.disabled=false;}};
       row(overview,'Cases open or under review',data.open_investigations);shutdown.hidden=false;shutdown.disabled=!s.discovery_enabled;status.textContent=tr('Overview updated.');
     }catch(_){status.textContent=tr('Administration is unavailable. Sign in with the configured owner account and try again.');}

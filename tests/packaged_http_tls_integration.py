@@ -126,7 +126,12 @@ class PackagedHTTPTests(unittest.TestCase):
                 'outcome':'No regression observed','rollback':'restore v1'}
             self.assertEqual(post('admin_evolution_create',evolution,'fixture-other')[0],403)
             status,created=post('admin_evolution_create',evolution);self.assertEqual(status,200)
-            decision={'id':created['id'],'version':1,'decision':'approved'}
+            edit={**evolution,'id':created['id'],'version':1,'outcome':'Updated synthetic outcome'}
+            self.assertEqual(post('admin_evolution_edit',edit,'fixture-other')[0],403)
+            self.assertEqual(post('admin_evolution_edit',edit,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_evolution_edit',edit),(200,{'updated':True}))
+            self.assertEqual(post('admin_evolution_edit',edit)[0],409)
+            decision={'id':created['id'],'version':2,'decision':'approved'}
             self.assertEqual(post('admin_evolution_decide',decision)[0],409)
             review={'id':case['id'],'version':case['version'],'status':'confirmed','hypothesis':'Possible issue',
                     'resolution':'Reviewed synthetic feedback','validated':False}
@@ -137,7 +142,9 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('admin_case_review',{**review,'validated':True})[0],409)
             self.assertEqual(post('admin_evolution_decide',decision),(200,{'updated':True}))
             self.assertEqual(post('admin_evolution_decide',decision)[0],409)
+            self.assertEqual(post('admin_evolution_edit',{**edit,'version':3})[0],409)
             records=post('admin_evolutions',None)[1]['records']
+            self.assertEqual(records[0]['experiment_outcome'],'Updated synthetic outcome')
             self.assertEqual(records[0]['approval_state'],'approved')
             self.assertEqual(records[0]['case_id'],case['id'])
             reviewed=post('admin_cases',None)[1]['cases'][0]

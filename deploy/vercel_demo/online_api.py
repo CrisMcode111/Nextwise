@@ -150,17 +150,20 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Request origin is not allowed.'}); return
             length=int(self.headers.get('Content-Length','0'))
             values=None
-            if route in ('admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide'):
-                if not 0<length<=(8192 if route=='admin_evolution_create' else 4096 if route=='admin_case_review' else 1024) or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
+            if route in ('admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide','admin_evolution_edit'):
+                if not 0<length<=(8192 if route in ('admin_evolution_create','admin_evolution_edit') else 4096 if route=='admin_case_review' else 1024) or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
                 values=json.loads(self.rfile.read(length).decode('utf-8'))
                 if route=='admin_limits':
                     limits={'version':9223372036854775807,'max_admitted':10000,'user_daily':10000,'user_monthly':10000,'global_daily':100000,'global_monthly':100000}
                     if not isinstance(values,dict) or set(values)!=set(limits) or any(type(values[k]) is not int or not 0<=values[k]<=v for k,v in limits.items()): raise ValueError()
-                elif route=='admin_evolution_create':
+                elif route in ('admin_evolution_create','admin_evolution_edit'):
                     limits={'record_type':100,'finding':1000,'component':200,'baseline':100,'candidate':100,'criteria':1000,'outcome':1000,'rollback':200}
-                    if not isinstance(values,dict) or set(values)!=set(limits)|{'case_id'} or any(not isinstance(values[k],str) or len(values[k])>limit for k,limit in limits.items()): raise ValueError()
+                    if not isinstance(values,dict) or set(values)!=(set(limits)|{'case_id'}|({'id','version'} if route=='admin_evolution_edit' else set())) or any(not isinstance(values[k],str) or len(values[k])>limit for k,limit in limits.items()): raise ValueError()
                     if not values['record_type'].strip() or not values['finding'].strip(): raise ValueError()
                     values['case_id']=str(uuid.UUID(values['case_id']))
+                    if route=='admin_evolution_edit':
+                        if type(values['version']) is not int or not 1<=values['version']<=9223372036854775807: raise ValueError()
+                        values['id']=str(uuid.UUID(values['id']))
                 elif route=='admin_evolution_decide':
                     if not isinstance(values,dict) or set(values)!={'id','version','decision'} or type(values['version']) is not int or not 1<=values['version']<=9223372036854775807 or values['decision'] not in ('approved','rejected'): raise ValueError()
                     values['id']=str(uuid.UUID(values['id']))
@@ -212,6 +215,10 @@ class handler(BaseHTTPRequestHandler):
                 record=ledger.admin_create_evolution(str(user),values)
                 if not record: self.respond(409,{'message':'Record could not be created.'}); return
                 self.respond(200,{'id':str(record)}); return
+            if route=='admin_evolution_edit':
+                if not ledger.admin_edit_evolution(str(user),values):
+                    self.respond(409,{'message':'Record could not be updated.'}); return
+                self.respond(200,{'updated':True}); return
             if route=='admin_evolution_decide':
                 if not ledger.admin_decide_evolution(str(user),values):
                     self.respond(409,{'message':'Record could not be decided.'}); return
@@ -274,7 +281,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide'):
+        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return

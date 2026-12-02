@@ -51,6 +51,11 @@ class Ledger:
         return self._call('select whatnext_private.admin_create_evolution(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                           (actor,*(values[k] for k in keys)))[0]
 
+    def admin_edit_evolution(self, actor, values):
+        keys=('case_id','record_type','finding','component','baseline','candidate','criteria','outcome','rollback')
+        return self._call('select whatnext_private.admin_edit_evolution(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['id'],values['version'],*(values[k] for k in keys)))[0]
+
     def admin_decide_evolution(self, actor, values):
         return self._call('select whatnext_private.admin_decide_evolution(%s,%s,%s,%s)',
                           (actor,values['id'],values['version'],values['decision']))[0]
