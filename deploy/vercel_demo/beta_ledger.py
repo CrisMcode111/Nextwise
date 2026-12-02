@@ -39,6 +39,32 @@ class Ledger:
                           (actor,values['version'],values['max_admitted'],values['user_daily'],values['user_monthly'],
                            values['global_daily'],values['global_monthly']))[0]
 
+    def admin_set_registration(self, actor, version, enabled, legal_approved):
+        return self._call('select whatnext_private.admin_set_registration(%s,%s,%s,%s)',
+                          (actor,version,enabled,legal_approved))[0]
+
+    def admin_evolutions(self):
+        return self._call('select whatnext_private.admin_evolutions()', ())[0]
+
+    def admin_create_evolution(self, actor, values):
+        keys=('case_id','record_type','finding','component','baseline','candidate','criteria','outcome','rollback')
+        return self._call('select whatnext_private.admin_create_evolution(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,*(values[k] for k in keys)))[0]
+
+    def admin_decide_evolution(self, actor, values):
+        return self._call('select whatnext_private.admin_decide_evolution(%s,%s,%s,%s)',
+                          (actor,values['id'],values['version'],values['decision']))[0]
+
+    def admin_cases(self):
+        return self._call('select whatnext_private.admin_cases()', ())[0]
+
+    def admin_review_case(self, actor, values):
+        return self._call('select whatnext_private.admin_review_case(%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['id'],values['version'],values['status'],values['hypothesis'],values['resolution'],values['validated']))[0]
+
+    def admin_users_page(self, after_time, after_user):
+        return self._call('select whatnext_private.admin_users_page(%s,%s)', (after_time,after_user))[0]
+
     def admin_users(self):
         return self._call('select whatnext_private.admin_users()', ())[0]
 

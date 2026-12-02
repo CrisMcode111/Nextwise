@@ -27,6 +27,9 @@
     'Responses are voluntary and do not represent overall user satisfaction.':'Les réponses sont facultatives et ne représentent pas la satisfaction globale.',
     'usefulness':'utilité','relevance':'pertinence','novelty':'nouveauté','feasibility':'faisabilité','actionability':'possibilité d’agir',
     'Cases open or under review':'Dossiers ouverts ou en cours d’examen','Not recorded':'Non enregistré','true':'oui','false':'non',
+    'Open registration':'Ouvrir les inscriptions','Close registration':'Fermer les inscriptions',
+    'Opening registration requires legal approval configured on the server.':'L’ouverture des inscriptions nécessite une approbation juridique configurée sur le serveur.',
+    'Registration could not be changed. Refresh and retry.':'Les inscriptions n’ont pas pu être modifiées. Actualisez et réessayez.',
     'Update limits':'Modifier les limites','Save limits':'Enregistrer les limites',
     'Limits must be whole numbers within the indicated ranges.':'Les limites doivent être des nombres entiers dans les plages indiquées.',
     'Limits could not be saved. Refresh and retry.':'Les limites n’ont pas pu être enregistrées. Actualisez et réessayez.',
@@ -35,6 +38,21 @@
     'Suspend':'Suspendre','Revoke':'Révoquer','Return to queue':'Remettre en attente',
     'Restored users return to the queue; admission still follows capacity and queue order.':'Les utilisateurs rétablis retournent en attente ; l’admission respecte toujours la capacité et l’ordre de la file.',
     'Users could not be loaded.':'Impossible de charger les utilisateurs.','User state could not be changed. Refresh and retry.':'L’état de l’utilisateur n’a pas pu être modifié. Actualisez et réessayez.'};
+  Object.assign(french,{'Next page':'Page suivante','Queue order can change as access states change.':'L’ordre de la file peut changer lorsque les accès changent.'});
+  Object.assign(french,{'Investigation review':'Examen des dossiers','Load cases':'Charger les dossiers',
+    'Showing the 100 most recent cases.':'Affichage des 100 dossiers les plus récents.',
+    'Observations are signals, not confirmed defects. Do not enter private project information.':'Les observations sont des signaux, pas des défauts confirmés. Ne saisissez pas de données privées de projet.',
+    'Hypothesis':'Hypothèse','Resolution':'Conclusion','Human validated':'Validé par une personne','Save review':'Enregistrer l’examen',
+    'Cases could not be loaded.':'Impossible de charger les dossiers.','Case could not be saved. Refresh and retry.':'Impossible d’enregistrer le dossier. Actualisez et réessayez.',
+    'open':'ouvert','under_review':'en cours d’examen','confirmed':'confirmé','rejected':'rejeté','inconclusive':'non concluant','resolved':'résolu'});
+  Object.assign(french,{'Evolution records':'Dossiers d’évolution','Load records':'Charger les dossiers','Create draft':'Créer un brouillon',
+    'Case ID':'Identifiant du dossier','Record type':'Type de dossier','Generalized finding':'Constat généralisé',
+    'Affected component':'Composant concerné','Baseline version':'Version de référence','Candidate version':'Version candidate',
+    'Evaluation criteria':'Critères d’évaluation','Experiment outcome':'Résultat de l’expérience','Rollback reference':'Référence de retour arrière',
+    'Approve':'Approuver','Reject':'Rejeter','Records could not be loaded.':'Impossible de charger les dossiers d’évolution.',
+    'Record could not be saved. Check its fields and retry.':'Impossible d’enregistrer le dossier. Vérifiez les champs et réessayez.',
+    'Approval requires a human-validated case and complete experiment and rollback details.':'L’approbation nécessite un dossier validé par une personne et des détails complets sur l’expérience et le retour arrière.',
+    'Observation':'Observation','Engine version':'Version du moteur','Feedback observations':'Observations issues des avis'});
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -52,6 +70,14 @@
       for(const [label,key] of [['Registration enabled','registration_enabled'],['Discovery enabled','discovery_enabled'],
         ['Financial exposure accepted','financial_exposure_accepted'],['Admission capacity','max_admitted'],['Individual daily limit','user_daily'],
         ['Individual monthly limit','user_monthly'],['Global daily limit','global_daily'],['Global monthly limit','global_monthly'],['Quota timezone','quota_timezone']])row(overview,label,s[key]);
+      add('p','Opening registration requires legal approval configured on the server.',overview);
+      const registration=add('button',s.registration_enabled?'Close registration':'Open registration',overview);
+      registration.type='button';registration.className='button quiet';
+      registration.onclick=async()=>{registration.disabled=true;try{
+        const response=await fetch('/api/admin/registration',{method:'POST',credentials:'same-origin',cache:'no-store',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({version:s.version,enabled:!s.registration_enabled})});
+        if(!response.ok)throw Error();await load();
+      }catch(_){status.textContent=tr('Registration could not be changed. Refresh and retry.');registration.disabled=false;}};
       add('h3','Update limits',overview);
       add('p','Reducing capacity does not automatically remove admitted users.',overview);
       const inputs={};
@@ -74,12 +100,13 @@
       for(const key of ['admitted','waiting','suspended','revoked'])row(overview,key,data.users?.[key]||0);
       add('h3','User access',overview);add('p','Restored users return to the queue; admission still follows capacity and queue order.',overview);
       const users=add('div','',overview),showUsers=add('button','Load users',overview);showUsers.type='button';showUsers.className='button quiet';
+      let cursor=null;
       showUsers.onclick=async()=>{
         users.replaceChildren();showUsers.disabled=true;
         try{
-          const response=await fetch('/api/admin/users',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error();
+          const response=await fetch('/api/admin/users-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(cursor||{after_time:null,after_user:null})});if(!response.ok)throw Error();
           const data=await response.json();if(!Array.isArray(data.users))throw Error();
-          add('p','Showing up to 200 users, oldest queue entries first.',users);
+          add('p','Queue order can change as access states change.',users);
           for(const user of data.users){
             const line=add('div','',users);row(line,user.user_id,tr(user.status));
             for(const [state,label] of [['suspended','Suspend'],['revoked','Revoke'],['waiting','Return to queue']]){
@@ -92,6 +119,8 @@
               }catch(_){status.textContent=tr('User state could not be changed. Refresh and retry.');action.disabled=false;}};
             }
           }
+          if(data.next){const next=add('button','Next page',users);next.type='button';next.className='button quiet';
+            next.onclick=()=>{cursor=data.next;return showUsers.onclick();};}
         }catch(_){status.textContent=tr('Users could not be loaded.');}finally{showUsers.disabled=false;}
       };
       for(const [label,key] of [['Discoveries today','daily'],['Discoveries this month','monthly'],['Active discoveries','active'],
@@ -109,6 +138,58 @@
       add('h2','Optional feedback',overview);
       add('p','Responses are voluntary and do not represent overall user satisfaction.',overview);
       for(const key of ['usefulness','relevance','novelty','feasibility','actionability']){const f=data.feedback[key];if(f)row(overview,key,fr?`${f.responses} réponses / ${f.eligible} admissibles ; ${f.missing} manquantes`:`${f.responses} responses / ${f.eligible} eligible; ${f.missing} missing`);}
+      add('h2','Investigation review',overview);
+      add('p','Observations are signals, not confirmed defects. Do not enter private project information.',overview);
+      const cases=add('div','',overview),showCases=add('button','Load cases',overview);showCases.type='button';showCases.className='button quiet';
+      showCases.onclick=async()=>{showCases.disabled=true;cases.replaceChildren();try{
+        const response=await fetch('/api/admin/cases',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.cases))throw Error();
+        add('p','Showing the 100 most recent cases.',cases);
+        for(const c of result.cases){const item=add('div','',cases);row(item,c.investigator,c.trigger);row(item,'Observation',c.observation);
+          row(item,'Engine version',c.engine_version);row(item,'Feedback observations',c.feedback_count);
+          const select=document.createElement('select');for(const state of ['open','under_review','confirmed','rejected','inconclusive','resolved']){
+            const option=add('option',state,select);option.value=state;if(state===c.status)option.selected=true;}item.append(select);
+          const hypothesis=document.createElement('textarea');hypothesis.maxLength=1000;hypothesis.value=c.hypothesis||'';
+          add('label','Hypothesis',item).append(hypothesis);
+          const resolution=document.createElement('textarea');resolution.maxLength=1000;resolution.value=c.resolution||'';
+          add('label','Resolution',item).append(resolution);
+          const check=document.createElement('input');check.type='checkbox';check.checked=c.human_validated;
+          add('label','Human validated',item).append(check);
+          const saveCase=add('button','Save review',item);saveCase.type='button';saveCase.className='button quiet';
+          saveCase.onclick=async()=>{saveCase.disabled=true;try{
+            const saved=await fetch('/api/admin/case-review',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({id:c.id,version:c.version,status:select.value,hypothesis:hypothesis.value,resolution:resolution.value,validated:check.checked})});
+            if(!saved.ok)throw Error();await showCases.onclick();
+          }catch(_){status.textContent=tr('Case could not be saved. Refresh and retry.');saveCase.disabled=false;}};
+        }
+      }catch(_){status.textContent=tr('Cases could not be loaded.');}finally{showCases.disabled=false;}};
+      add('h2','Evolution records',overview);
+      add('p','Approval requires a human-validated case and complete experiment and rollback details.',overview);
+      const fields={};for(const [label,key,max] of [['Case ID','case_id',36],['Record type','record_type',100],['Generalized finding','finding',1000],
+        ['Affected component','component',200],['Baseline version','baseline',100],['Candidate version','candidate',100],
+        ['Evaluation criteria','criteria',1000],['Experiment outcome','outcome',1000],['Rollback reference','rollback',200]]){
+        const field=document.createElement(max>200?'textarea':'input');field.maxLength=max;add('label',label,overview).append(field);fields[key]=field;}
+      const create=add('button','Create draft',overview);create.type='button';create.className='button quiet';
+      const records=add('div','',overview),showRecords=add('button','Load records',overview);showRecords.type='button';showRecords.className='button quiet';
+      showRecords.onclick=async()=>{showRecords.disabled=true;records.replaceChildren();try{
+        const response=await fetch('/api/admin/evolutions',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.records))throw Error();
+        add('p','Showing the 100 most recent cases.',records);
+        for(const record of result.records){const item=add('div','',records);
+          for(const [label,key] of [['Case ID','case_id'],['Record type','record_type'],['Generalized finding','generalized_finding'],
+            ['Affected component','affected_component'],['Baseline version','baseline_version'],['Candidate version','candidate_version'],
+            ['Evaluation criteria','evaluation_criteria'],['Experiment outcome','experiment_outcome'],['Rollback reference','rollback_reference'],['Status','approval_state']])row(item,label,record[key]);
+          if(record.approval_state==='draft')for(const [decision,label] of [['approved','Approve'],['rejected','Reject']]){
+            const button=add('button',label,item);button.type='button';button.className='button quiet';button.onclick=async()=>{button.disabled=true;try{
+              const response=await fetch('/api/admin/evolution-decide',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({id:record.id,version:record.record_version,decision})});if(!response.ok)throw Error();await showRecords.onclick();
+            }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');button.disabled=false;}};}
+        }
+      }catch(_){status.textContent=tr('Records could not be loaded.');}finally{showRecords.disabled=false;}};
+      create.onclick=async()=>{create.disabled=true;try{const values={};for(const [key,field] of Object.entries(fields))values[key]=field.value;
+        const response=await fetch('/api/admin/evolution-create',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
+        if(!response.ok)throw Error();await showRecords.onclick();
+      }catch(_){status.textContent=tr('Record could not be saved. Check its fields and retry.');}finally{create.disabled=false;}};
       row(overview,'Cases open or under review',data.open_investigations);shutdown.hidden=false;shutdown.disabled=!s.discovery_enabled;status.textContent=tr('Overview updated.');
     }catch(_){status.textContent=tr('Administration is unavailable. Sign in with the configured owner account and try again.');}
   }

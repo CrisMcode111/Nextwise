@@ -6,7 +6,7 @@ const document={querySelector:s=>elements[s],createElement:()=>node()};
 const payload={settings:{quota_timezone:'<untrusted>',discovery_enabled:true,version:4,max_admitted:5,user_daily:1,user_monthly:10,global_daily:5,global_monthly:50},usage:{completed:1,recorded_confirmed_cost_microusd:null},users:{},
   feedback:{feasibility:{responses:0,eligible:1,missing:1}},open_investigations:0};
 let calls=[];
-const fetch=async (url,options)=>{calls.push(url);assert.equal(options.method,'POST');return {ok:true,json:async()=>url==='/api/admin/users'?{users:[{user_id:'fixture-id',status:'admitted'}]}:payload};};
+const fetch=async (url,options)=>{calls.push(url);assert.equal(options.method,'POST');return {ok:true,json:async()=>url==='/api/admin/users-page'?{users:[{user_id:'fixture-id',status:'admitted'}]}:payload};};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{document,fetch,window:{confirm:()=>true}});
 setImmediate(async()=>{
   assert.deepEqual(calls,['/api/admin/overview']);assert.equal(elements['#admin-status'].textContent,'Overview updated.');

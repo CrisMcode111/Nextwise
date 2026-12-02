@@ -116,6 +116,61 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(sorted(outcomes),[200,409])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='limits_updated'",(self.user,)).fetchone()[0],2)
+            self.assertEqual(post('admin_cases',None,'fixture-other')[0],403)
+            self.assertEqual(post('admin_cases',None,origin='https://attacker.example')[0],403)
+            code,case_data=post('admin_cases',None);self.assertEqual(code,200)
+            case=case_data['cases'][0]
+            self.assertEqual(case['status'],'open');self.assertFalse(case['human_validated'])
+            evolution={'case_id':case['id'],'record_type':'experiment','finding':'Synthetic generalized finding',
+                'component':'ranking','baseline':'v1','candidate':'v2','criteria':'Stable evaluation',
+                'outcome':'No regression observed','rollback':'restore v1'}
+            self.assertEqual(post('admin_evolution_create',evolution,'fixture-other')[0],403)
+            status,created=post('admin_evolution_create',evolution);self.assertEqual(status,200)
+            decision={'id':created['id'],'version':1,'decision':'approved'}
+            self.assertEqual(post('admin_evolution_decide',decision)[0],409)
+            review={'id':case['id'],'version':case['version'],'status':'confirmed','hypothesis':'Possible issue',
+                    'resolution':'Reviewed synthetic feedback','validated':False}
+            self.assertEqual(post('admin_case_review',review)[0],409)
+            self.assertEqual(post('admin_case_review',{**review,'validated':True},'fixture-other')[0],403)
+            self.assertEqual(post('admin_case_review',{**review,'validated':True},origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_case_review',{**review,'validated':True}),(200,{'updated':True}))
+            self.assertEqual(post('admin_case_review',{**review,'validated':True})[0],409)
+            self.assertEqual(post('admin_evolution_decide',decision),(200,{'updated':True}))
+            self.assertEqual(post('admin_evolution_decide',decision)[0],409)
+            records=post('admin_evolutions',None)[1]['records']
+            self.assertEqual(records[0]['approval_state'],'approved')
+            self.assertEqual(records[0]['case_id'],case['id'])
+            reviewed=post('admin_cases',None)[1]['cases'][0]
+            self.assertEqual(reviewed['status'],'confirmed');self.assertTrue(reviewed['human_validated'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='case_reviewed'",(self.user,)).fetchone()[0],1)
+            empty_cursor={'after_time':None,'after_user':None}
+            self.assertEqual(post('admin_users_page',empty_cursor,'fixture-other')[0],403)
+            self.assertEqual(post('admin_users_page',empty_cursor,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_users_page',{'after_time':None,'after_user':self.user})[0],401)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into auth.users(id) select gen_random_uuid() from generate_series(1,205)")
+                conn.execute("insert into whatnext_private.beta_users(user_id) select id from auth.users where id not in (select user_id from whatnext_private.beta_users)")
+            seen=[];cursor=empty_cursor
+            while cursor is not None:
+                code,page=post('admin_users_page',cursor);self.assertEqual(code,200)
+                self.assertLessEqual(len(page['users']),100)
+                seen.extend(item['user_id'] for item in page['users']);cursor=page['next']
+            self.assertEqual(len(seen),len(set(seen)))
+            self.assertEqual(len(seen),207)
+            version=post('admin_overview',None)[1]['settings']['version']
+            change={'version':version,'enabled':False}
+            self.assertEqual(post('admin_registration',change,'fixture-other')[0],403)
+            self.assertEqual(post('admin_registration',change,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_registration',change),(200,{'updated':True}))
+            self.assertEqual(post('admin_registration',change)[0],409)
+            opening={'version':version+1,'enabled':True}
+            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'0'}):
+                self.assertEqual(post('admin_registration',opening)[0],403)
+            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1'}):
+                self.assertEqual(post('admin_registration',opening),(200,{'updated':True}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='registration_changed'",(self.user,)).fetchone()[0],2)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.investigation_cases c join whatnext_private.case_feedback_refs r on r.case_id=c.id join whatnext_private.feedback_events f on f.id=r.feedback_id where c.trigger_code=%s and f.discovery_id=%s",('insufficient_evidence',result['discovery_id'])).fetchone()[0],1)
             self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())},'fixture-other')[0],400)
