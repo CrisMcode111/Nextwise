@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unittest
 import uuid
 
@@ -199,6 +200,36 @@ class BetaPostgresTests(unittest.TestCase):
           end if;
         end $$;
         """)
+
+    def test_reconciliation_skips_locked_discovery_and_preserves_usage(self):
+        user, other, first, second = (str(uuid.uuid4()) for _ in range(4))
+        self.sql("""
+          insert into auth.users(id) values ('%s'),('%s');
+          insert into whatnext_private.beta_users(user_id,status) values ('%s','admitted'),('%s','admitted');
+          insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,planning_calls,usage_status)
+            values ('%s','%s',gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','running',1,'uncertain'),
+                   ('%s','%s',gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','reserved',0,'reserved');
+          insert into whatnext_private.discovery_attempts(discovery_id,sequence,planning_allowance,assessment_allowance,search_allowance,state,planning_calls,lease_expires_at,created_at)
+            values ('%s',1,1,1,3,'running',1,clock_timestamp()-interval '1 minute',clock_timestamp()-interval '4 minutes'),
+                   ('%s',1,1,1,3,'reserved',0,null,clock_timestamp()-interval '4 minutes');
+        """ % (user,other,user,other,first,user,second,other,first,second))
+        lock_sql="begin; select id from whatnext_private.discoveries where id='%s' for update; select pg_advisory_xact_lock(296293); select pg_sleep(6); commit;" % first
+        process=subprocess.Popen(['docker','exec','-i',CONTAINER,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',self.database],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
+        process.stdin.write(lock_sql);process.stdin.close()
+        try:
+            for _ in range(30):
+                if self.sql('select pg_try_advisory_lock(296293)').stdout.strip()=='f': break
+                time.sleep(.1)
+            else: self.fail('fixture did not acquire discovery lock')
+            self.sql("set statement_timeout='2s'; select whatnext_private.reconcile_expired()")
+            self.assertEqual(self.sql("select state||'|'||usage_status||'|'||planning_calls from whatnext_private.discoveries where id='%s'" % first).stdout.strip(),'running|uncertain|1')
+            self.assertEqual(self.sql("select state||'|'||usage_status from whatnext_private.discoveries where id='%s'" % second).stdout.strip(),'interrupted|uncertain')
+        finally:
+            process.wait(timeout=15)
+            if process.returncode: self.fail(process.stderr.read())
+            process.stderr.close()
+        self.sql('select whatnext_private.reconcile_expired()')
+        self.assertEqual(self.sql("select state||'|'||usage_status||'|'||planning_calls from whatnext_private.discoveries where id='%s'" % first).stdout.strip(),'interrupted|uncertain|1')
 
     def test_quota_day_and_month_attribution(self):
         self.sql("""
