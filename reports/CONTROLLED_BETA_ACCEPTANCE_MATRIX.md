@@ -11,8 +11,8 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 | Quotation matching failure signal | Satisfied | Migration 031; offline workflow and packaged HTTP/TLS integration verify a rejected quote produces a count, does not expose quote text and loses its link on account erasure. Matching does not establish source truth. |
 | Inconsistent source metadata signal | Failed | Define and implement observable inconsistency checks without storing source content or claiming truth verification; test matching and nonmatching metadata. |
 | Repeated recommendation references | Failed | Implement a privacy-preserving observable repetition signal and documented threshold without retaining private recommendations or assuming a public URL is harmless. |
-| Repeated insufficient-novelty observations | Failed | Explicit reports are linked to a deduplicated case; recurrence threshold or equivalent clearly documented recurrence handling and verification remain. |
-| Category concentration where available | Failed | Determine whether existing retained metadata provides sufficiently narrow safe categories; implement a signal if available, otherwise document the inability to infer concentration and avoid claiming a defect. |
+| Repeated insufficient-novelty observations | Satisfied | Each explicit structured report links to its deduplicated case, with feedback count visible; no statistical threshold is claimed. See `docs/CONTROLLED_BETA_INVESTIGATION_WORKFLOW.md`. |
+| Category concentration where available | Satisfied | No sufficiently narrow safe category is currently retained; the investigation workflow documents why concentration cannot be inferred. No concentration defect is claimed. |
 | Fewer than three recommendations not automatically defective; no unsupported missing-information claim | Failed | No such automatic detector identified; add targeted integrated negative acceptance evidence. |
 | Case states, observation/evidence/hypothesis/conclusion distinction and owner review | Satisfied | Migrations 006, 015, 018, 027, 030; packaged HTTP/TLS owner review and observation checks. Human review remains necessary to establish a defect. |
 | Deduplication without losing observations | Failed | Verified for feedback and source-date signals; must cover every newly implemented signal, concurrent creation and erasure. |
@@ -20,7 +20,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 | Evolution record linkage, draft versions, human decision, baseline/candidate/criteria/outcome/rollback | Satisfied | Migrations 016–018; packaged HTTP/TLS tests cover review before approval, edits and stale decisions. |
 | Organize related cases and patterns by engine version | Failed | Cases carry engine versions and each evolution record links one case; explicit organization of related cases/patterns requires completion or documented equivalent and tests. |
 | Separate raw feedback, signals, findings, proposals, experiments and approved knowledge | Failed | Approval gate and case references exist; the complete lifecycle distinction and traceability need integrated verification, including nonpromotion of positive feedback. |
-| Stable baseline, review cadence, release/rollback guidance without autonomous learning | Failed | Record fields exist; documented owner workflow and acceptance verification still needed. |
+| Stable baseline, review cadence, release/rollback guidance without autonomous learning | Failed | Record fields and owner workflow guidance exist; cross-signal integrated acceptance verification remains. |
 
 ## Privacy, export, deletion and retention
 
