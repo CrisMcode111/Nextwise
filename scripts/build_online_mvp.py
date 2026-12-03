@@ -42,6 +42,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/admin/prepare-auth-deletion','destination':'/api/index?route=admin_prepare_auth_deletion'},
                         {'source':'/api/admin/billing-get','destination':'/api/index?route=admin_billing_get'},
                         {'source':'/api/admin/billing-record','destination':'/api/index?route=admin_billing_record'},
+                        {'source':'/api/admin/case-observations','destination':'/api/index?route=admin_case_observations'},
                         {'source':'/api/admin/evolutions-page','destination':'/api/index?route=admin_evolutions_page'},
                         {'source':'/api/admin/case-review','destination':'/api/index?route=admin_case_review'},
                         {'source':'/api/admin/evolutions','destination':'/api/index?route=admin_evolutions'},

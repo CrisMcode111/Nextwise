@@ -260,6 +260,23 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(len(events),206);self.assertEqual(len(events),len({e['id'] for e in events}))
             self.assertTrue(all('idempotency_key' not in e for e in events))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into whatnext_private.case_feedback_refs(case_id,feedback_id) select %s,id from whatnext_private.feedback_events on conflict do nothing",(case['id'],))
+                conn.execute("update whatnext_private.feedback_events set comment='private fixture' where event_type='reason'")
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            case_request={'case_id':case['id'],'after_time':None,'after_user':None}
+            self.assertEqual(post('admin_case_observations',case_request,'fixture-other')[0],403)
+            self.assertEqual(post('admin_case_observations',case_request,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_case_observations',{**case_request,'case_id':str(uuid.uuid4())})[0],404)
+            observed=[];cursor={'after_time':None,'after_user':None}
+            while cursor is not None:
+                code,page=post('admin_case_observations',{'case_id':case['id'],**cursor});self.assertEqual(code,200)
+                self.assertLessEqual(len(page['observations']),100);observed.extend(page['observations']);cursor=page['next']
+            self.assertEqual(len(observed),206);self.assertEqual(len({o['id'] for o in observed}),206)
+            self.assertTrue(all('comment' not in o and 'user_id' not in o for o in observed))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_case_observations(uuid,timestamptz,uuid)','execute')").fetchone()[0])
+                conn.execute("delete from whatnext_private.case_feedback_refs where feedback_id in (select id from whatnext_private.feedback_events where event_type='usefulness')")
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute("update whatnext_private.feedback_events set created_at=clock_timestamp()-interval '91 days' where id<>%s",(events[-1]['id'],))
                 self.assertFalse(conn.execute("select has_function_privilege('anon','whatnext_private.admin_expire_feedback(uuid)','execute')").fetchone()[0])
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")

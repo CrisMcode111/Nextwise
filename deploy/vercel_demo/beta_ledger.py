@@ -46,6 +46,9 @@ class Ledger:
     def admin_billing_observation(self, provider, month):
         return self._call('select whatnext_private.admin_billing_observation(%s,%s)', (provider,month))[0]
 
+    def admin_case_observations(self, case, after_time, after_id):
+        return self._call('select whatnext_private.admin_case_observations(%s,%s,%s)', (case,after_time,after_id))[0]
+
     def admin_record_billing_observation(self, actor, values):
         return self._call('select whatnext_private.admin_record_billing_observation(%s,%s,%s,%s,%s,%s)',
                           (actor,values['provider'],values['month'],values['expected'],values['total_microusd'],values['source']))[0]

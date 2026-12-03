@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
-            elif self.path=='/api/admin/cases-page': value={'cases':[]}
+            elif self.path=='/api/admin/cases-page': value={'cases':[{'id':USER,'investigator':'evidence','trigger':'insufficient_evidence','observation':'Synthetic signal','engine_version':'v1','feedback_count':1,'status':'open','version':1,'human_validated':False}]}
+            elif self.path=='/api/admin/case-observations': value={'observations':[{'id':USER,'discovery_id':USER,'recommendation_id':None,'event_type':'reason','evaluation':'insufficient_evidence','engine_version':'v1','created_at':'2026-01-01T00:00:00Z'}],'next':None}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
@@ -136,6 +137,14 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Suspendre')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les dossiers' && x.onclick).click()")
+        for _ in range(50):
+            if browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Charger les observations liées')"):break
+            time.sleep(.1)
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les observations liées').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement')")
         # Two controls share the label; select the evolution section's final load button.
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].filter(x=>x.textContent==='Charger les dossiers').at(-1).click()")
         for _ in range(50):
