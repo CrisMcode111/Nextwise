@@ -1,6 +1,8 @@
 """Disposable PostgreSQL, actual packaged HTTP handler, simulated providers."""
 import importlib.util
 import concurrent.futures
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +18,7 @@ import uuid
 
 import httpx
 import psycopg
+from psycopg import sql
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
@@ -49,7 +52,9 @@ class PackagedHTTPTests(unittest.TestCase):
                   'identities':[{'provider':'google','identity_data':{'email_verified':True}}]}
             return original_verify(url,key,token,transport=httpx.MockTransport(
                 lambda request:httpx.Response(200 if token in ('fixture-user','fixture-other') else 401,json=data)))
-        quote='The synthetic scheduling service supports appointment reminders for clinics.'
+        quote='The synthetic scheduling service supports appointment reminders for clinics. SOURCE_CANARY_8351'
+        project_canary='PROJECT_CANARY_5319'
+        query_canary='QUERY_CANARY_9462'
         def provider(url,token,body,timeout):
             if 'tavily' in url:
                 calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':quote},
@@ -57,11 +62,11 @@ class PackagedHTTPTests(unittest.TestCase):
                     {'url':'https://example.com/conflict','content':quote,'published_date':'2025-02-01'}]}
             calls.append('model');schema=body['text']['format']['schema']
             if schema is api.online.PLAN:
-                queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research']
+                queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
                 value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
             else:
                 item={name:'Unknown' for name in api.online.ITEM['properties']}
-                item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
+                item.update(innovation='Synthetic service RECOMMENDATION_CANARY_2840',project_area='Scheduling',classification='concrete_ai_development',
                             novelty_status='novelty_unverified',source_id='1',source_quote=quote)
                 value={'recommendations':[{**item,'source_quote':'A fabricated synthetic quotation absent from the source.'},item,item]}
             return {'status':'completed','usage':{'input_tokens':120,'output_tokens':40,'input_tokens_details':{'cached_tokens':20}},
@@ -79,10 +84,16 @@ class PackagedHTTPTests(unittest.TestCase):
                 with urlopen(request,timeout=10) as response: return response.status,json.load(response)
             except HTTPError as exc: return exc.code,json.load(exc)
         with patch.dict(os.environ,env),patch.object(api.beta_identity,'verified_google_user',side_effect=verify),patch.object(api.online,'post_json',side_effect=provider):
-            request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid.uuid4())}
-            status,result=post('discover',request)
+            request={'project':'A synthetic clinic requires scheduling support. '+project_canary,'idempotency_key':str(uuid.uuid4())}
+            captured=io.StringIO()
+            with contextlib.redirect_stdout(captured),contextlib.redirect_stderr(captured):
+                status,result=post('discover',request)
             self.assertEqual(status,200); self.assertEqual(calls,['model','search','model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                tables=conn.execute("select tablename from pg_catalog.pg_tables where schemaname='whatnext_private'").fetchall()
+                retained=''.join(conn.execute(sql.SQL('select coalesce(json_agg(t)::text,\'\') from whatnext_private.{} t').format(sql.Identifier(name))).fetchone()[0] for (name,) in tables)
+                for secret in (project_canary,query_canary,'SOURCE_CANARY_8351','RECOMMENDATION_CANARY_2840','fixture-user','fixture-other'):
+                    self.assertNotIn(secret,retained);self.assertNotIn(secret,captured.getvalue())
                 self.assertEqual(conn.execute('select count(*),sum(input_tokens),sum(output_tokens),sum(cached_input_tokens) from whatnext_private.model_usage_reports').fetchone(),(2,240,80,40))
                 self.assertEqual(conn.execute('select usage_status from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone()[0],'uncertain')
             feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
@@ -335,6 +346,18 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertNotIn('example.com',json.dumps(page));self.assertNotIn(quote,json.dumps(page))
             self.assertEqual(post('admin_account_export',{**signal_export,'user_id':self.other})[1]['records'],[])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("insert into whatnext_private.admin_audit(actor_id,target_user_id,action,details) values(%s,%s,'synthetic_export',%s::jsonb)",
+                             (self.user,self.user,json.dumps({'previous':'waiting','new':'admitted','private':'do not export'})))
+            admin_export={**request_export,'kind':'administration'}
+            self.assertEqual(post('admin_account_export',admin_export,'fixture-other')[0],403)
+            code,page=post('admin_account_export',admin_export);self.assertEqual(code,200)
+            audit=next(r for r in page['records'] if r['action']=='synthetic_export')
+            self.assertEqual(audit['details'],{'previous':'waiting','new':'admitted'})
+            self.assertNotIn('actor_id',audit);self.assertNotIn('do not export',json.dumps(page))
+            self.assertEqual(post('admin_account_export',{**admin_export,'user_id':self.other})[1]['records'],[])
+            account=post('admin_account_export',{**request_export,'kind':'account'})[1]['records'][0]
+            self.assertIn('erasure_requested_at',account);self.assertIn('erasure_completed_at',account)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,205)",(result['discovery_id'],self.user))
             cursor={'after_time':None,'after_user':None};events=[]
             while cursor is not None:
@@ -342,6 +365,8 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertLessEqual(len(page['records']),100);events.extend(page['records']);cursor=page['next']
             self.assertEqual(len(events),207);self.assertEqual(len(events),len({e['id'] for e in events}))
             self.assertTrue(all('idempotency_key' not in e for e in events))
+            reasons={e['evaluation']:e['current'] for e in events if e['event_type']=='reason'}
+            self.assertEqual(reasons,{'insufficient_evidence':False,'valuable':True})
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute("insert into whatnext_private.case_feedback_refs(case_id,feedback_id) select %s,id from whatnext_private.feedback_events on conflict do nothing",(case['id'],))
                 conn.execute("update whatnext_private.feedback_events set comment='private fixture' where event_type='reason'")
