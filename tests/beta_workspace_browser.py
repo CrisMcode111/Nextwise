@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         repository_failure=False
         legal_available=False
         admitted=True
+        admission_status='admitted'
         def log_message(self,*args): pass
         def do_GET(self):
             if self.path=='/api/legal':
@@ -40,10 +41,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
             code=200
             if self.path=='/api/admission':
-                if self.admitted:value={'user_id':USER,'status':'admitted'}
+                if self.admitted:value={'user_id':USER,'status':self.admission_status}
                 else:code=401;value={'message':'Authentication is unavailable.'}
             elif self.path=='/api/feedback': value={'accepted':True}
-            elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
+            elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':True,'registration_enabled':False,
+                'version':1,'max_admitted':10,'user_daily':1,'user_monthly':5,'global_daily':5,'global_monthly':50},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/cases-page': value={'cases':[{'id':USER,'investigator':'evidence','trigger':'missing_source_date','observation':'A returned recommendation had no usable search-provider publication date. This is a review signal, not proof of a defect or of the development date.','engine_version':'v1','feedback_count':0,'status':'open','version':1,'human_validated':False},
@@ -94,6 +96,111 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         if not pages: raise RuntimeError('Chrome debugging endpoint unavailable')
         browser=Browser(next(p['webSocketDebuggerUrl'] for p in pages if p['type']=='page'))
         browser.call('Page.enable');browser.call('Runtime.enable')
+        def verify_admin_errors(language):
+            scenarios=[
+                ('/api/admin/users-page','Load users','Charger les utilisateurs','Users could not be loaded.','Impossible de charger les utilisateurs.',False),
+                ('/api/admin/registration','Open registration','Ouvrir les inscriptions','Registration could not be changed. Refresh and retry.','Les inscriptions n’ont pas pu être modifiées. Actualisez et réessayez.',False),
+                ('/api/admin/limits','Save limits','Enregistrer les limites','Limits could not be saved. Refresh and retry.','Les limites n’ont pas pu être enregistrées. Actualisez et réessayez.',False),
+                ('/api/admin/billing-get','Load billing record','Charger le relevé','Billing record could not be loaded.','Impossible de charger le relevé.',False),
+                ('/api/admin/cases-page','Load cases','Charger les dossiers','Cases could not be loaded.','Impossible de charger les dossiers.',False),
+                ('/api/admin/evolutions-page','Load records','Charger les dossiers','Records could not be loaded.','Impossible de charger les dossiers d’évolution.',True),
+                ('/api/admin/account-export','Load JSON page','Charger une page JSON','Export could not be loaded.','Impossible de charger l’export.',False),
+                ('/api/admin/erase-account','Erase account application data','Supprimer les données applicatives du compte','Account erasure failed.','Échec de la suppression du compte.',False),
+                ('/api/admin/prepare-auth-deletion','Check readiness for Auth identity deletion','Vérifier la préparation à la suppression de l’identité Auth','Auth deletion readiness could not be checked.','Impossible de vérifier la préparation à la suppression Auth.',False),
+                ('/api/admin/expire-feedback','Remove a batch of feedback older than 90 days','Supprimer un lot d’avis de plus de 90 jours','Feedback cleanup failed.','Échec du nettoyage des avis.',False),
+                ('/api/admin/audit-page','Load audit history','Charger l’historique','Audit history could not be loaded.','Impossible de charger l’historique.',False)]
+            browser.evaluate("window.originalTestFetch=window.fetch; window.confirm=()=>true; window.fetch=(url,...args)=>url===window.failedTestRoute?Promise.resolve(new Response('{}',{status:503})):window.originalTestFetch(url,...args)")
+            try:
+                for route,en_label,fr_label,en_error,fr_error,last in scenarios:
+                    label=fr_label if language=='fr' else en_label
+                    expected=fr_error if language=='fr' else en_error
+                    browser.evaluate("window.failedTestRoute=%s; document.querySelector('#admin-status').textContent=''; {const buttons=[...document.querySelectorAll('#admin-overview button')].filter(x=>x.textContent===%s); if(!buttons.length)throw Error('missing test button'); buttons[%s].click()}"%(json.dumps(route),json.dumps(label,ensure_ascii=False),'buttons.length-1' if last else '0'))
+                    for _ in range(50):
+                        if browser.evaluate("document.querySelector('#admin-status').textContent===%s"%json.dumps(expected,ensure_ascii=False)):break
+                        time.sleep(.1)
+                    else: raise AssertionError((language,route,expected,browser.evaluate("document.querySelector('#admin-status').textContent")))
+            finally:
+                browser.evaluate("window.fetch=window.originalTestFetch; delete window.failedTestRoute")
+        def verify_admin_statuses(language):
+            scenarios=[
+                ('/api/admin/erase-account','Erase account application data','Supprimer les données applicatives du compte',
+                 [('more','More feedback remains; repeat the operation.','Des avis restent à supprimer ; répétez l’opération.'),
+                  ('pending_execution','An execution is still active; retry after it ends or is reconciled.','Une exécution est encore active ; réessayez après sa fin ou sa réconciliation.'),
+                  ('completed','Selected application data removed. Usage and other data sources still require review.','Données applicatives sélectionnées supprimées. L’utilisation et les autres sources de données doivent encore être examinées.')]),
+                ('/api/admin/prepare-auth-deletion','Check readiness for Auth identity deletion','Vérifier la préparation à la suppression de l’identité Auth',
+                 [('ready','Auth identity may be deleted by the owner after separate authorization.','L’identité Auth peut être supprimée par le propriétaire après une autorisation distincte.'),
+                  ('quota_period_active','The current quota period or an execution is still active.','La période de quota ou une exécution est encore active.'),
+                  ('identity_absent','The identity is absent. Retained data still requires review.','L’identité est absente. Les données conservées nécessitent encore un examen.'),
+                  ('actor_review_required','Historical administrator activity requires separate review.','Une activité administrative antérieure nécessite un examen séparé.'),
+                  ('unavailable','Complete application erasure first.','Terminez d’abord la suppression applicative.')])]
+            browser.evaluate("window.originalTestFetch=window.fetch; window.confirm=()=>true; window.fetch=(url,...args)=>url===window.statusTestRoute?Promise.resolve(new Response(JSON.stringify(window.statusTestBody),{status:200,headers:{'Content-Type':'application/json'}})):window.originalTestFetch(url,...args)")
+            try:
+                for route,en_label,fr_label,states in scenarios:
+                    for state,en_message,fr_message in states:
+                        label=fr_label if language=='fr' else en_label
+                        expected=fr_message if language=='fr' else en_message
+                        browser.evaluate("window.statusTestRoute=%s;window.statusTestBody=%s;document.querySelector('#admin-status').textContent='';[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%(json.dumps(route),json.dumps({'status':state,'removed':3}),json.dumps(label,ensure_ascii=False)))
+                        for _ in range(50):
+                            if browser.evaluate("document.querySelector('#admin-status').textContent.includes(%s)"%json.dumps(expected,ensure_ascii=False)):break
+                            time.sleep(.1)
+                        else: raise AssertionError((language,route,state,browser.evaluate("document.querySelector('#admin-status').textContent")))
+            finally:
+                browser.evaluate("window.fetch=window.originalTestFetch; delete window.statusTestRoute; delete window.statusTestBody")
+        def verify_admin_mutation_errors(language):
+            fr=language=='fr'
+            def click(label,last=False,scope='#admin-overview'):
+                browser.evaluate("{const buttons=[...document.querySelectorAll(%s+' button')].filter(x=>x.textContent===%s);if(!buttons.length)throw Error('missing test button');buttons[%s].click()}"%(json.dumps(scope),json.dumps(label,ensure_ascii=False),'buttons.length-1' if last else '0'))
+            def wait_for(expression):
+                for _ in range(50):
+                    if browser.evaluate(expression):return
+                    time.sleep(.1)
+                raise AssertionError((language,expression))
+            click('Charger les utilisateurs' if fr else 'Load users')
+            wait_for("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent===%s)"%json.dumps('Suspendre' if fr else 'Suspend'))
+            click('Charger les dossiers' if fr else 'Load cases')
+            wait_for("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent===%s)"%json.dumps('Enregistrer l’examen' if fr else 'Save review',ensure_ascii=False))
+            click('Charger les dossiers' if fr else 'Load records',last=fr)
+            wait_for("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent===%s)"%json.dumps('Modifier le brouillon' if fr else 'Edit draft'))
+            click('Modifier le brouillon' if fr else 'Edit draft')
+            scenarios=[
+                ('/api/admin/user-state','Suspend','Suspendre','User state could not be changed. Refresh and retry.','L’état de l’utilisateur n’a pas pu être modifié. Actualisez et réessayez.'),
+                ('/api/admin/case-observations','Load linked observations','Charger les observations liées','Linked observations could not be loaded.','Impossible de charger les observations liées.'),
+                ('/api/admin/case-review','Save review','Enregistrer l’examen','Case could not be saved. Refresh and retry.','Impossible d’enregistrer le dossier. Actualisez et réessayez.'),
+                ('/api/admin/evolution-related','Save related cases','Enregistrer les dossiers associés','Record could not be saved. Check its fields and retry.','Impossible d’enregistrer le dossier. Vérifiez les champs et réessayez.'),
+                ('/api/admin/evolution-decide','Approve','Approuver','Record could not be saved. Check its fields and retry.','Impossible d’enregistrer le dossier. Vérifiez les champs et réessayez.'),
+                ('/api/admin/evolution-edit','Save draft','Enregistrer le brouillon','Record could not be saved. Check its fields and retry.','Impossible d’enregistrer le dossier. Vérifiez les champs et réessayez.')]
+            browser.evaluate("window.originalTestFetch=window.fetch; window.confirm=()=>true; window.fetch=(url,...args)=>url===window.failedTestRoute?Promise.resolve(new Response('{}',{status:503})):window.originalTestFetch(url,...args)")
+            try:
+                for route,en_label,fr_label,en_error,fr_error in scenarios:
+                    expected=fr_error if fr else en_error
+                    browser.evaluate("window.failedTestRoute=%s; document.querySelector('#admin-status').textContent=''"%json.dumps(route))
+                    click(fr_label if fr else en_label)
+                    wait_for("document.querySelector('#admin-status').textContent===%s"%json.dumps(expected,ensure_ascii=False))
+                browser.evaluate("window.failedTestRoute='/api/admin/shutdown';document.querySelector('#admin-status').textContent='';document.querySelector('#admin-shutdown').click()")
+                wait_for("document.querySelector('#admin-status').textContent===%s"%json.dumps('L’arrêt n’a pas pu être confirmé. Actualisez et réessayez.' if fr else 'Shutdown could not be confirmed. Refresh and retry.',ensure_ascii=False))
+            finally:
+                browser.evaluate("window.fetch=window.originalTestFetch; delete window.failedTestRoute")
+        def verify_workspace_errors(language):
+            fr=language=='fr'
+            scenarios=[
+                ('/api/discover','network','Discovery failed.','La recherche a échoué.'),
+                ('/api/discover','malformed','Discovery failed.','La recherche a échoué.'),
+                ('/api/discover','unavailable','Discovery is unavailable.','La recherche est indisponible.'),
+                ('/api/github','network','Repository could not be read.','Impossible de lire le dépôt.'),
+                ('/api/github','malformed','Repository could not be read.','Impossible de lire le dépôt.')]
+            browser.evaluate("window.originalTestFetch=window.fetch;window.fetch=(url,...args)=>url===window.failedTestRoute?(window.failedTestMode==='network'?Promise.reject(new TypeError('Failed to fetch')):Promise.resolve(new Response(window.failedTestMode==='malformed'?'not JSON':JSON.stringify({message:'Discovery is unavailable.'}),{status:503}))):window.originalTestFetch(url,...args)")
+            try:
+                for route,mode,en_message,fr_message in scenarios:
+                    expected=fr_message if fr else en_message
+                    selector='#discover' if route=='/api/discover' else '#read-github'
+                    browser.evaluate("window.failedTestRoute=%s;window.failedTestMode=%s;document.querySelector('#status').textContent='';document.querySelector(%s).click()"%(json.dumps(route),json.dumps(mode),json.dumps(selector)))
+                    for _ in range(50):
+                        if browser.evaluate("document.querySelector('#status').textContent.startsWith(%s)"%json.dumps(expected,ensure_ascii=False)):break
+                        time.sleep(.1)
+                    else: raise AssertionError((language,route,mode,browser.evaluate("document.querySelector('#status').textContent")))
+                    assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Synthetic opportunity')")
+            finally:
+                browser.evaluate("window.fetch=window.originalTestFetch; delete window.failedTestRoute; delete window.failedTestMode")
         downloads=Path(temp)/'downloads';downloads.mkdir()
         browser.call('Browser.setDownloadBehavior',{'behavior':'allow','downloadPath':str(downloads)})
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/index.html'%server.server_port})
@@ -181,6 +288,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#status').textContent === 'Choisissez un fichier PDF ou TXT.'")
         browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input'))")
+        verify_workspace_errors('fr')
         browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click()")
         local_export=downloads/'whatnext-local-workspace.json'
         for _ in range(50):
@@ -247,6 +355,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes(new Date('2026-01-01T00:00:00Z').toLocaleString('fr',{dateStyle:'long',timeStyle:'short'}))")
         browser.evaluate("[...document.querySelectorAll('#admin-overview input')].find(x=>x.maxLength===36).value='%s'"%USER)
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger une page JSON').click()")
         for _ in range(50):
@@ -279,6 +388,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         else: raise AssertionError('Account export download did not complete')
         assert downloaded_content == {
             'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
+        verify_admin_mutation_errors('fr')
+        verify_admin_errors('fr')
+        verify_admin_statuses('fr')
         browser.evaluate("document.querySelector('#language-select').value='en'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:
@@ -292,6 +404,14 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('structured signal cost_concern')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('structured signal cost_concern') && document.querySelector('#admin-overview').textContent.includes('not a confirmed defect')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Load audit history').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes(new Date('2026-01-01T00:00:00Z').toLocaleString('en',{dateStyle:'long',timeStyle:'short'}))")
+        verify_admin_mutation_errors('en')
+        verify_admin_errors('en')
+        verify_admin_statuses('en')
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/'%server.server_port})
         for _ in range(100):
             if browser.evaluate("document.querySelector('#discover')?.onclick && document.documentElement.lang==='en'"):break
@@ -299,6 +419,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('footer a').textContent === 'Legal information'")
         assert browser.evaluate("%s.every(x=>window.WhatNextI18n.ui(x)===x)"%json.dumps(fixed_workspace_messages,ensure_ascii=False))
         assert browser.evaluate("document.querySelector('#discover').textContent==='Discover AI opportunities' && document.querySelector('#project-text').value.includes('SYNTHETIC_GUARD') && document.querySelector('#recommendations').textContent.includes('Share optional feedback')")
+        verify_workspace_errors('en')
         browser.evaluate("document.querySelector('#recommendations details.lens-details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
         browser.evaluate("document.querySelector('footer a').click()")
@@ -332,6 +453,54 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent==='Explorer la démo').click()")
         assert browser.evaluate("document.querySelector('#account-gate').textContent.includes('Démonstration fictive') && document.querySelector('#account-gate').textContent.includes('aucune source') && document.title.includes('Intelligence pour')")
+        assert len(Handler.discovery_languages)==before_demo
+        for language in ('fr','en'):
+            Handler.admitted=True
+            for state in ('waiting','suspended'):
+                Handler.admission_status=state
+                browser.evaluate("localStorage.setItem('nextwise.language',%s); location.reload()"%json.dumps(language))
+                phrase=({'fr':'Vous êtes sur la liste d’attente.','en':'You are on the beta waiting list.'}[language] if state=='waiting'
+                        else {'fr':'Ce compte n’a pas actuellement accès à la bêta.','en':'This account does not currently have beta access.'}[language])
+                for _ in range(100):
+                    try:
+                        if browser.evaluate("document.querySelector('#account-gate').textContent.includes(%s)"%json.dumps(phrase,ensure_ascii=False)):break
+                    except RuntimeError:pass
+                    time.sleep(.1)
+                else: raise AssertionError((language,state,'admission message missing'))
+                assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
+            Handler.admitted=False
+            browser.call('Page.reload',{'ignoreCache':True})
+            join={'fr':'Rejoindre la bêta / Se connecter','en':'Join the beta / Sign in'}[language]
+            for _ in range(100):
+                if browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent===%s)"%json.dumps(join,ensure_ascii=False)):break
+                time.sleep(.1)
+            browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent===%s).click()"%json.dumps(join,ensure_ascii=False))
+            sign_in_error={'fr':'La connexion est indisponible. Réessayez plus tard.','en':'Sign-in is unavailable. Please try again later.'}[language]
+            for _ in range(50):
+                if browser.evaluate("document.querySelector('#account-gate').textContent.includes(%s)"%json.dumps(sign_in_error,ensure_ascii=False)):break
+                time.sleep(.1)
+            else: raise AssertionError((language,'sign-in error missing'))
+        assert len(Handler.discovery_languages)==before_demo
+        Handler.admitted=True;Handler.admission_status='admitted'
+        legacy={'project':'A synthetic historical scheduling project.',
+                'history':[{'innovation':'Publication date: not verified.','source_url':'https://example.com/legacy','decision':'dismiss'}]}
+        for language in ('en','fr'):
+            browser.evaluate("localStorage.removeItem('nextwise.online.workspace.v2.user.%s');localStorage.removeItem('nextwise.online.workspace.v2');localStorage.setItem('nextwise.online.project.v1',%s);localStorage.setItem('nextwise.language',%s);location.reload()"%(USER,json.dumps(json.dumps(legacy)),json.dumps(language)))
+            import_label={'en':'Import earlier workspace','fr':'Importer l’espace antérieur'}[language]
+            for _ in range(100):
+                try:
+                    if browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent===%s)"%json.dumps(import_label,ensure_ascii=False)):break
+                except RuntimeError:pass
+                time.sleep(.1)
+            else: raise AssertionError((language,'legacy import missing'))
+            browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent===%s).click()"%json.dumps(import_label,ensure_ascii=False))
+            for _ in range(100):
+                if browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Publication date: not verified.')"):break
+                time.sleep(.1)
+            else: raise AssertionError((language,'legacy text missing'))
+            expected='Publication date: not verified. — '+('écartée' if language=='fr' else 'dismiss')
+            assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes(%s)"%json.dumps(expected,ensure_ascii=False))
+            assert browser.evaluate("!!localStorage.getItem('nextwise.online.project.v1')")
         assert len(Handler.discovery_languages)==before_demo
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)

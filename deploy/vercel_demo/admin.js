@@ -94,7 +94,12 @@
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
     ['#admin-shutdown','Stop new discovery stages']]){const n=document.querySelector(selector);if(n)n.textContent=tr(text);}
   const add=(tag,text,parent)=>{const node=document.createElement(tag);node.textContent=tr(text);parent.append(node);return node;};
-  const row=(parent,label,value,raw=false)=>add('p',tr(label)+': '+(value===null||value===undefined?tr('Not recorded'):raw?String(value):tr(String(value))),parent);
+  const row=(parent,label,value,raw=false)=>{
+    let display=value===null||value===undefined?tr('Not recorded'):raw?String(value):tr(String(value));
+    if(label==='Time'&&typeof value==='string'&&!Number.isNaN(Date.parse(value)))
+      display=new Date(value).toLocaleString(fr?'fr':'en',{dateStyle:'long',timeStyle:'short'});
+    return add('p',tr(label)+': '+display,parent);
+  };
   async function load(){
     overview.replaceChildren();shutdown.hidden=true;status.textContent=tr('Loading overview…');
     try{
