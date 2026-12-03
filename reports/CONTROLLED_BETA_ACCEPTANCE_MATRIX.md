@@ -1,0 +1,73 @@
+# Controlled beta acceptance matrix
+
+This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`, especially sections 16–24. **Satisfied** means the specified behavior has implementation and relevant local evidence, not release approval. **Failed** means incomplete, unverified as an integrated acceptance criterion, or known not to meet the requirement; it does not necessarily mean a test failed. **Externally blocked** means that specific item requires actual owner/provider configuration, authorization, terms or an external environment. A row is not closed by a mock of an external service. Earlier checkpoint entries are historical; this matrix records current gaps.
+
+## Investigation and Evolution Memory
+
+| Requirement | Status | Evidence or exact remaining work |
+|---|---|---|
+| Deterministic feedback signals: insufficient evidence, relevance, implemented, feasibility, cost, complexity, insufficient novelty | Satisfied | Migrations 006–007; `test_beta_postgres.py`; observations are individually linked. |
+| Missing search-provider publication date signal | Satisfied | Migration 030; packaged HTTP/TLS integration. Availability is not proof of novelty or development date. |
+| Quotation matching failure signal | Satisfied | Migration 031; offline workflow and packaged HTTP/TLS integration verify a rejected quote produces a count, does not expose quote text and loses its link on account erasure. Matching does not establish source truth. |
+| Inconsistent source metadata signal | Failed | Define and implement observable inconsistency checks without storing source content or claiming truth verification; test matching and nonmatching metadata. |
+| Repeated recommendation references | Failed | Implement a privacy-preserving observable repetition signal and documented threshold without retaining private recommendations or assuming a public URL is harmless. |
+| Repeated insufficient-novelty observations | Failed | Explicit reports are linked to a deduplicated case; recurrence threshold or equivalent clearly documented recurrence handling and verification remain. |
+| Category concentration where available | Failed | Determine whether existing retained metadata provides sufficiently narrow safe categories; implement a signal if available, otherwise document the inability to infer concentration and avoid claiming a defect. |
+| Fewer than three recommendations not automatically defective; no unsupported missing-information claim | Failed | No such automatic detector identified; add targeted integrated negative acceptance evidence. |
+| Case states, observation/evidence/hypothesis/conclusion distinction and owner review | Satisfied | Migrations 006, 015, 018, 027, 030; packaged HTTP/TLS owner review and observation checks. Human review remains necessary to establish a defect. |
+| Deduplication without losing observations | Failed | Verified for feedback and source-date signals; must cover every newly implemented signal, concurrent creation and erasure. |
+| Evidence and hypothesis separation; no autonomous search/model/behavior changes | Failed | Existing schema and review tests support separation; complete cross-signal integrated verification is outstanding. |
+| Evolution record linkage, draft versions, human decision, baseline/candidate/criteria/outcome/rollback | Satisfied | Migrations 016–018; packaged HTTP/TLS tests cover review before approval, edits and stale decisions. |
+| Organize related cases and patterns by engine version | Failed | Cases carry engine versions and each evolution record links one case; explicit organization of related cases/patterns requires completion or documented equivalent and tests. |
+| Separate raw feedback, signals, findings, proposals, experiments and approved knowledge | Failed | Approval gate and case references exist; the complete lifecycle distinction and traceability need integrated verification, including nonpromotion of positive feedback. |
+| Stable baseline, review cadence, release/rollback guidance without autonomous learning | Failed | Record fields exist; documented owner workflow and acceptance verification still needed. |
+
+## Privacy, export, deletion and retention
+
+| Requirement | Status | Evidence or exact remaining work |
+|---|---|---|
+| No default private project/prompt/query/source-content retention | Failed | Design and selected tests exist; complete packaged storage/log and cross-signal audit required. Minimal pseudonymous metadata remains personal data. |
+| Feedback cleanup over 90 days | Satisfied | Manual bounded owner operation; migration 022 and packaged integration. It is not scheduled and may skip locked rows. |
+| Deterministic bounded usage/accounting retention | Failed | No approved owner-operated cleanup policy or implementation for expired usage, audit and remaining investigation records. Preserve active quota and justified accounting obligations. |
+| Application account erasure and active quota preservation | Failed | Migrations 024–025 erase selected data, preserve quota ledger and gate Auth detachment; residual case/evolution text and retention remain unresolved. |
+| Complete application account export | Failed | Account, discovery, feedback, recommendation, attempt and browser-local workspace exports exist; assess all retained signal/administrative data and provide complete authorized export or documented justified omissions. |
+| Provider/Auth export and deletion procedure | Externally blocked | Actual provider account configuration, attribution, retention, backups and authorized request processes must be verified; local procedure is in `docs/CONTROLLED_BETA_PRIVACY_OPERATIONS.md`. |
+| Genuine Supabase Auth deletion | Externally blocked | Local real Auth container integration passed at `dfa165a`; hosted grants, Storage, backups and environment require authorized external validation. |
+| Re-identification, owner review and secure export handling | Failed | Complete acceptance tests and approved operational procedure for identity, delivery, case text, restoration and residual records. |
+| Public-query sensitive-data protection | Failed | Recognizable-pattern preflight at `741858c` is not comprehensive. Implement or obtain an approved adequate workflow before release; provider terms verification is separately external. |
+| Explicit user authorization for future private investigation snapshots | Satisfied | No private snapshot ingestion was added; contract specifies this as a later extension. |
+
+## Bilingual interface and legal
+
+| Requirement | Status | Evidence or exact remaining work |
+|---|---|---|
+| English/French legal drafts reflecting actual flows | Failed | Drafts exist; complete end-to-end reconciliation with current flows and all required disclosures, including current limitations. |
+| Legal approval, controller/contact, bases, transfers and publication | Externally blocked | Owner/legal decisions and provider contracts are missing; drafts are not approved or publishable. |
+| Public packaged legal page with safe approval gating | Failed | No completed approved-content publication path has been demonstrated; implement independent page/packaging behavior without publishing unapproved claims. |
+| Complete English/French user and owner interfaces | Failed | Selected French browser paths passed; inventory all controls, dynamic server values, errors and legal navigation; implement missing translations and test both languages. |
+| Language behavior and original quotations preserved | Failed | Selected prompt/quotation checks exist; full packaged language-switching and untranslated-source acceptance remains. |
+
+## Financial controls
+
+| Requirement | Status | Evidence or exact remaining work |
+|---|---|---|
+| Atomic individual/global reservations, idempotency, stage allowances and shutdown | Satisfied | PostgreSQL lifecycle suite and packaged flow; stages authorized before provider execution, with shutdown rechecked. |
+| Uncertain/interrupted usage and lock-safe reconciliation | Satisfied | Migrations 005 and 029; local PostgreSQL tests. Busy or backlogged rows require later passes; no automatic refund. |
+| Response-reported model usage and owner-entered account billing observations | Satisfied | Migrations 010, 026, 028; packaged tests. Missing data, account totals and quota months are explicitly distinguished. |
+| Reliable monetary reservation and strict cap where defensible | Externally blocked | Requires binding account-specific pricing and complete charge bounds, including provider behavior and terms. Request limits are not a monetary cap. |
+| Automatic provider-invoice reconciliation and Tavily actual consumption | Externally blocked | Requires approved account access, billing data and attribution/period semantics. Do not equate manual observations with independently verified invoices. |
+| Dedicated credentials, owner financial acceptance and provider settings | Externally blocked | Must be configured and verified in authorized external environment; paid discovery remains disabled. |
+| Financial abuse/failure matrix including every rejected request making zero paid calls | Failed | Selected tests exist; full consolidated matrix and regression verification remain. |
+
+## Integrated acceptance and release gates
+
+| Requirement | Status | Evidence or exact remaining work |
+|---|---|---|
+| Authentication, admission, forged/expired sessions, OAuth callback, capacity and owner isolation | Failed | Selected local and disposable Auth tests exist; execute and document full contract matrix, distinguishing hosted validation. |
+| All quota boundaries, concurrency, clarification, rollover/DST, store outage, timeout, shutdown and zero calls on rejection | Failed | Selected PostgreSQL and workflow coverage exists; map every listed scenario to current tests and fill gaps. |
+| Feedback ownership, fabricated IDs, idempotency, comments, denominators and case/evolution approval | Failed | Selected coverage exists; complete full acceptance mapping and missing cases. |
+| Cross-user isolation, no sensitive logs/secrets, export safety, deletion, workspace switching and legacy migration | Failed | Selected packaged tests exist; complete cross-feature acceptance and inspect public bundle. JSON export exists; CSV formula-safety applies if CSV is introduced. |
+| Public demo, full bilingual interface, evidence quotation, workspace, imports, pending state, reduced motion, responsive/accessibility | Failed | Selected browser checks exist; complete the contract's end-to-end matrix and address failures. |
+| Package allowlist, TLS, CSP/redirects and production fail-closed configuration | Failed | Selected package/TLS tests exist; consolidate and verify against latest packaged artifact. |
+| Hosted identity, production TLS/pooler and provider settings | Externally blocked | Requires an authorized configured external test environment. No production migration or paid call is authorized. |
+| Release approval | Externally blocked | Legal, provider, financial exposure and deployment approval remain explicit owner gates. Keep beta authentication and paid discovery disabled. |

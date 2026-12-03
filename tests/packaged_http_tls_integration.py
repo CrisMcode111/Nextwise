@@ -61,7 +61,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 item={name:'Unknown' for name in api.online.ITEM['properties']}
                 item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
                             novelty_status='novelty_unverified',source_id='1',source_quote=quote)
-                value={'recommendations':[item]}
+                value={'recommendations':[{**item,'source_quote':'A fabricated synthetic quotation absent from the source.'},item]}
             return {'status':'completed','usage':{'input_tokens':120,'output_tokens':40,'input_tokens_details':{'cached_tokens':20}},
                     'output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
@@ -90,7 +90,7 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(code,200)
             self.assertEqual(overview['usage']['completed'],1)
             self.assertEqual(overview['feedback']['feasibility'],{'eligible':1,'responses':0,'missing':1})
-            self.assertEqual(overview['open_investigations'],2)
+            self.assertEqual(overview['open_investigations'],3)
             self.assertEqual(overview['model_usage']['authorized_model_calls'],2)
             self.assertEqual(overview['model_usage']['responses_recorded'],2)
             self.assertEqual(overview['model_usage']['input_tokens_reported'],240)
@@ -137,6 +137,11 @@ class PackagedHTTPTests(unittest.TestCase):
             code,case_data=post('admin_cases',None);self.assertEqual(code,200)
             case=next(c for c in case_data['cases'] if c['trigger']=='insufficient_evidence')
             source_case=next(c for c in case_data['cases'] if c['trigger']=='missing_source_date')
+            quote_case=next(c for c in case_data['cases'] if c['trigger']=='quotation_validation_failure')
+            quote_request={'case_id':quote_case['id'],'after_time':None,'after_user':None}
+            code,quote_page=post('admin_case_observations',quote_request);self.assertEqual(code,200)
+            self.assertEqual(quote_page['observations'][0]['failure_count'],1)
+            self.assertNotIn('fabricated',json.dumps(quote_page));self.assertNotIn(quote,json.dumps(quote_page))
             source_request={'case_id':source_case['id'],'after_time':None,'after_user':None}
             self.assertEqual(post('admin_case_observations',source_request,'fixture-other')[0],403)
             code,source_page=post('admin_case_observations',source_request);self.assertEqual(code,200)
@@ -257,7 +262,7 @@ class PackagedHTTPTests(unittest.TestCase):
                     code,page=post(route,cursor);self.assertEqual(code,200)
                     self.assertLessEqual(len(page[key]),100)
                     seen.extend(item['id'] for item in page[key]);cursor=page['next']
-                expected=207 if key=='cases' else 206
+                expected=208 if key=='cases' else 206
                 self.assertEqual(len(seen),expected);self.assertEqual(len(set(seen)),expected)
             cursor={'after_time':None,'after_user':None}
             self.assertEqual(post('admin_audit_page',cursor,'fixture-other')[0],403)
@@ -342,6 +347,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(%s,%s,'admitted')",(target,target))
                 conn.execute("insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','completed')",(target_discovery,target))
                 conn.execute("insert into whatnext_private.recommendation_refs(id,discovery_id) values(%s,%s)",(target_recommendation,target_discovery))
+                conn.execute('insert into whatnext_private.case_quotation_refs(case_id,discovery_id,failure_count) values(%s,%s,1)',(quote_case['id'],target_discovery))
                 conn.execute('update whatnext_private.recommendation_refs set source_date_available=false where id=%s',(target_recommendation,))
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where recommendation_id=%s',(target_recommendation,)).fetchone()[0],1)
                 conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence','private fixture',%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4())))
@@ -369,6 +375,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],0)
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.recommendation_refs where discovery_id=%s',(target_discovery,)).fetchone()[0],0)
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where recommendation_id=%s',(target_recommendation,)).fetchone()[0],0)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_quotation_refs where discovery_id=%s',(target_discovery,)).fetchone()[0],0)
                 self.assertEqual(conn.execute("select encode(request_digest,'hex'),state from whatnext_private.discoveries where id=%s",(target_discovery,)).fetchone(),('00'*32,'interrupted'))
                 self.assertEqual(conn.execute("select result from whatnext_private.reserve(%s,%s,decode(repeat('ab',32),'hex'),'test','en')",(target,str(uuid.uuid4()))).fetchone()[0],'not_admitted')
                 self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_erase_account_batch(uuid,uuid)','execute')").fetchone()[0])

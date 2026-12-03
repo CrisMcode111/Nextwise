@@ -184,7 +184,7 @@ def validate_public_queries(queries):
             raise ProviderFailure('search_query_blocked')
 
 
-def discover(project, *, model, search, history=None, now=time.monotonic, language='en', clarification=None):
+def discover(project, *, model, search, history=None, now=time.monotonic, language='en', clarification=None, signal=None):
     if language not in ('en','fr'):
         raise ValueError('Unsupported language.')
     if not isinstance(project,str) or not 20<=len(project.strip())<=12000:
@@ -280,7 +280,11 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
         if item['classification']!='concrete_ai_development': continue
         if item['novelty_status'] not in ITEM['properties']['novelty_status']['enum']: continue
         source=by_id.get(item['source_id']); quote=item['source_quote']
-        if not source or len(quote)<20 or quote not in source['content'] or source['url'] in used: continue
+        if not source: continue
+        if len(quote)<20 or quote not in source['content']:
+            if signal is not None: signal('quotation_validation_failure')
+            continue
+        if source['url'] in used: continue
         if item['novelty_status']=='recent_development':
             dates=re.findall(r'\b\d{4}-\d{2}-\d{2}\b',quote)
             def recent(value):

@@ -23,7 +23,7 @@ class Ledger:
         self.key=key; self.state='reserved'; return ('reserved',self.id,self.attempt)
     def claim(self,*args): self.state='running'; return True
     def consume(self,*args): self.stages.append(args[-1]); return True
-    def complete(self,user,discovery,attempt,lease,novelty,source_dates): self.state='completed'; self.source_dates=source_dates; return [uuid4() for _ in novelty]
+    def complete(self,user,discovery,attempt,lease,novelty,source_dates,quote_failures): self.state='completed'; self.source_dates=source_dates; self.quote_failures=quote_failures; return [uuid4() for _ in novelty]
     def finish(self,user,discovery,attempt,lease,outcome): self.state=outcome; return True
 
 
@@ -39,7 +39,7 @@ def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate()
         item={key:'Unknown' for key in online.ITEM['properties']}
         item.update(innovation='Synthetic scheduling',project_area='Scheduling',classification='concrete_ai_development',
                     novelty_status='novelty_unverified',source_id='1',source_quote=QUOTE)
-        return {'recommendations':[item]}
+        return {'recommendations':[{**item,'source_quote':'An invented quotation not present in the supplied excerpt.'},item]}
     def search(query,timeout):
         calls.append('search')
         return {'results':[{'url':'https://example.com/evidence','content':QUOTE}]}
@@ -49,6 +49,7 @@ def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate()
     result=beta_workflow.execute(**args)
     assert ledger.user==user and ledger.state=='completed'
     assert ledger.source_dates==[False]
+    assert ledger.quote_failures==1
     assert ledger.stages==['planning','search','assessment'] and calls==['model','search','model']
     assert result['recommendations'][0]['source_quote']==QUOTE and result['recommendations'][0]['recommendation_id']
     with pytest.raises(beta_workflow.Rejected, match='existing'): beta_workflow.execute(**args)
