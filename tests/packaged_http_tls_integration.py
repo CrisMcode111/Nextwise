@@ -202,6 +202,7 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(sorted(outcomes),[200,409])
             self.assertEqual(post('admin_user_state',change)[0],409)
             self.assertEqual(post('discover',{**request,'idempotency_key':str(uuid.uuid4())})[0],403)
+            self.assertEqual(post('feedback',{**feedback,'idempotency_key':str(uuid.uuid4())})[0],400)
             self.assertEqual(calls,['model','search','model'])
             self.assertEqual(post('admin_user_state',{'user_id':self.user,'expected':'suspended','state':'waiting'}),(200,{'updated':True}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
@@ -276,6 +277,40 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.case_feedback_refs').fetchone()[0],0)
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_current').fetchone()[0],0)
                 self.assertEqual(conn.execute("select sum((details->>'count')::int) from whatnext_private.admin_audit where action='expired_feedback_removed'").fetchone()[0],205)
+            target=str(uuid.uuid4());target_discovery=str(uuid.uuid4());target_recommendation=str(uuid.uuid4())
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute('insert into auth.users(id) values(%s)',(target,))
+                conn.execute("insert into whatnext_private.beta_users(user_id,status) values(%s,'admitted')",(target,))
+                conn.execute("insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','completed')",(target_discovery,target))
+                conn.execute("insert into whatnext_private.recommendation_refs(id,discovery_id) values(%s,%s)",(target_recommendation,target_discovery))
+                conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence','private fixture',%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4())))
+                conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,101)",(target_discovery,target))
+                conn.execute("update whatnext_private.discoveries set state='reserved' where id=%s",(target_discovery,))
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            erase={'user_id':target}
+            self.assertEqual(post('admin_erase_account',erase,'fixture-other')[0],403)
+            self.assertEqual(post('admin_erase_account',erase,origin='https://attacker.example')[0],403)
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('select whatnext_private.admin_erase_account_batch(%s,%s)',(str(uuid.uuid4()),target))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'pending_execution','removed':0}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select status from whatnext_private.beta_users where user_id=%s',(target,)).fetchone()[0],'revoked')
+                self.assertFalse(conn.execute("select whatnext_private.admin_set_user_state(%s,%s,'revoked','waiting')",(self.user,target)).fetchone()[0])
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],102)
+                self.assertIsNone(conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence',null,%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4()))).fetchone()[0])
+                conn.execute("update whatnext_private.discoveries set state='interrupted' where id=%s",(target_discovery,))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'more','removed':100}))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'more','removed':2}))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'completed','removed':0}))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'completed','removed':0}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],0)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.recommendation_refs where discovery_id=%s',(target_discovery,)).fetchone()[0],0)
+                self.assertEqual(conn.execute("select encode(request_digest,'hex'),state from whatnext_private.discoveries where id=%s",(target_discovery,)).fetchone(),('00'*32,'interrupted'))
+                self.assertEqual(conn.execute("select result from whatnext_private.reserve(%s,%s,decode(repeat('ab',32),'hex'),'test','en')",(target,str(uuid.uuid4()))).fetchone()[0],'not_admitted')
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_erase_account_batch(uuid,uuid)','execute')").fetchone()[0])
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where action='account_application_erasure_completed' and target_user_id=%s",(target,)).fetchone()[0],1)
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

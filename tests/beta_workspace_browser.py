@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/cases-page': value={'cases':[]}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
+            elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
@@ -141,6 +142,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("!!document.querySelector('#admin-overview pre')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview pre').textContent.includes('admitted')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview input')].filter(x=>x.maxLength===36).at(-1).value='%s'; window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Supprimer les données applicatives du compte').click()"%USER)
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-status').textContent.includes('Une exécution est encore active')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-status').textContent.includes('Une exécution est encore active')")
         browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Supprimer un lot')).click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-status').textContent === 'Avis expirés supprimés : 3'"):break
