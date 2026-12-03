@@ -88,7 +88,8 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
                 raise Rejected('additional_clarification_unavailable')
             if not ledger.finish(user, discovery, attempt, lease, 'clarification'): raise Rejected('execution_unavailable')
         else:
-            refs = ledger.complete(user, discovery, attempt, lease, [r['novelty_status'] for r in result['recommendations']])
+            refs = ledger.complete(user, discovery, attempt, lease, [r['novelty_status'] for r in result['recommendations']],
+                                   [r['publication_date'] is not None for r in result['recommendations']])
             if refs is None or len(refs) != len(result['recommendations']): raise Rejected('execution_unavailable')
             for recommendation, ref in zip(result['recommendations'], refs): recommendation['recommendation_id'] = str(ref)
         result['discovery_id'] = str(discovery)

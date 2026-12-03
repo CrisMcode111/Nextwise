@@ -127,8 +127,8 @@ class Ledger:
     def finish(self, user, discovery, attempt, lease, outcome):
         return self._call('select whatnext_private.finish_attempt(%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,outcome))[0]
 
-    def complete(self, user, discovery, attempt, lease, novelty):
-        return self._call('select whatnext_private.complete_with_refs(%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,novelty))[0]
+    def complete(self, user, discovery, attempt, lease, novelty, source_dates):
+        return self._call('select whatnext_private.complete_with_source_metadata(%s,%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,novelty,source_dates))[0]
 
     def feedback(self, user, discovery, recommendation, kind, value, comment, key):
         return self._call('select whatnext_private.record_feedback(%s,%s,%s,%s,%s,%s,%s)',

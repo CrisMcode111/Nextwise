@@ -90,7 +90,7 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(code,200)
             self.assertEqual(overview['usage']['completed'],1)
             self.assertEqual(overview['feedback']['feasibility'],{'eligible':1,'responses':0,'missing':1})
-            self.assertEqual(overview['open_investigations'],1)
+            self.assertEqual(overview['open_investigations'],2)
             self.assertEqual(overview['model_usage']['authorized_model_calls'],2)
             self.assertEqual(overview['model_usage']['responses_recorded'],2)
             self.assertEqual(overview['model_usage']['input_tokens_reported'],240)
@@ -135,7 +135,29 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('admin_cases',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_cases',None,origin='https://attacker.example')[0],403)
             code,case_data=post('admin_cases',None);self.assertEqual(code,200)
-            case=case_data['cases'][0]
+            case=next(c for c in case_data['cases'] if c['trigger']=='insufficient_evidence')
+            source_case=next(c for c in case_data['cases'] if c['trigger']=='missing_source_date')
+            source_request={'case_id':source_case['id'],'after_time':None,'after_user':None}
+            self.assertEqual(post('admin_case_observations',source_request,'fixture-other')[0],403)
+            code,source_page=post('admin_case_observations',source_request);self.assertEqual(code,200)
+            self.assertEqual(len(source_page['observations']),1)
+            self.assertEqual(source_page['observations'][0]['evaluation'],'missing_source_date')
+            self.assertNotIn(quote,json.dumps(source_page));self.assertNotIn('example.com',json.dumps(source_page))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                original=result['recommendations'][0]['recommendation_id']
+                self.assertEqual(conn.execute('select source_date_available from whatnext_private.recommendation_refs where id=%s',(original,)).fetchone()[0],False)
+                duplicate=conn.execute("insert into whatnext_private.recommendation_refs(discovery_id,novelty,quotation_matched) values(%s,'novelty_unverified',true) returning id",(result['discovery_id'],)).fetchone()[0]
+                conn.execute('update whatnext_private.recommendation_refs set source_date_available=false where id=%s',(duplicate,))
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.investigation_cases where trigger_code='missing_source_date'").fetchone()[0],1)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where case_id=%s',(source_case['id'],)).fetchone()[0],2)
+                conn.execute('delete from whatnext_private.recommendation_refs where id=%s',(duplicate,))
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where case_id=%s',(source_case['id'],)).fetchone()[0],1)
+                dated=conn.execute("insert into whatnext_private.recommendation_refs(discovery_id,novelty,quotation_matched) values(%s,'novelty_unverified',true) returning id",(result['discovery_id'],)).fetchone()[0]
+                conn.execute('update whatnext_private.recommendation_refs set source_date_available=true where id=%s',(dated,))
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where recommendation_id=%s',(dated,)).fetchone()[0],0)
+                conn.execute('delete from whatnext_private.recommendation_refs where id=%s',(dated,))
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.complete_with_source_metadata(uuid,uuid,uuid,uuid,text[],boolean[])','execute')").fetchone()[0])
+                self.assertFalse(conn.execute("select has_function_privilege('service_role','whatnext_private.complete_with_refs(uuid,uuid,uuid,uuid,text[])','execute')").fetchone()[0])
             self.assertEqual(case['status'],'open');self.assertFalse(case['human_validated'])
             evolution={'case_id':case['id'],'record_type':'experiment','finding':'Synthetic generalized finding',
                 'component':'ranking','baseline':'v1','candidate':'v2','criteria':'Stable evaluation',
@@ -163,7 +185,7 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(records[0]['experiment_outcome'],'Updated synthetic outcome')
             self.assertEqual(records[0]['approval_state'],'approved')
             self.assertEqual(records[0]['case_id'],case['id'])
-            reviewed=post('admin_cases',None)[1]['cases'][0]
+            reviewed=next(c for c in post('admin_cases',None)[1]['cases'] if c['id']==case['id'])
             self.assertEqual(reviewed['status'],'confirmed');self.assertTrue(reviewed['human_validated'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='case_reviewed'",(self.user,)).fetchone()[0],1)
@@ -235,7 +257,8 @@ class PackagedHTTPTests(unittest.TestCase):
                     code,page=post(route,cursor);self.assertEqual(code,200)
                     self.assertLessEqual(len(page[key]),100)
                     seen.extend(item['id'] for item in page[key]);cursor=page['next']
-                self.assertEqual(len(seen),206);self.assertEqual(len(set(seen)),206)
+                expected=207 if key=='cases' else 206
+                self.assertEqual(len(seen),expected);self.assertEqual(len(set(seen)),expected)
             cursor={'after_time':None,'after_user':None}
             self.assertEqual(post('admin_audit_page',cursor,'fixture-other')[0],403)
             self.assertEqual(post('admin_audit_page',cursor,origin='https://attacker.example')[0],403)
@@ -248,6 +271,9 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertGreaterEqual(len(audits),205)
             self.assertEqual(len(audits),len({item['id'] for item in audits}))
             self.assertTrue(all('private' not in item['details'] for item in audits))
+            # Isolate export assertions from the many preceding administration requests.
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
             request_export={'user_id':self.user,'kind':'discoveries','after_time':None,'after_user':None}
             self.assertEqual(post('admin_account_export',request_export,'fixture-other')[0],403)
             self.assertEqual(post('admin_account_export',request_export,origin='https://attacker.example')[0],403)
@@ -316,6 +342,8 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(%s,%s,'admitted')",(target,target))
                 conn.execute("insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','completed')",(target_discovery,target))
                 conn.execute("insert into whatnext_private.recommendation_refs(id,discovery_id) values(%s,%s)",(target_recommendation,target_discovery))
+                conn.execute('update whatnext_private.recommendation_refs set source_date_available=false where id=%s',(target_recommendation,))
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where recommendation_id=%s',(target_recommendation,)).fetchone()[0],1)
                 conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence','private fixture',%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4())))
                 conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,101)",(target_discovery,target))
                 conn.execute("update whatnext_private.discoveries set state='reserved' where id=%s",(target_discovery,))
@@ -340,6 +368,7 @@ class PackagedHTTPTests(unittest.TestCase):
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],0)
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.recommendation_refs where discovery_id=%s',(target_discovery,)).fetchone()[0],0)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_source_refs where recommendation_id=%s',(target_recommendation,)).fetchone()[0],0)
                 self.assertEqual(conn.execute("select encode(request_digest,'hex'),state from whatnext_private.discoveries where id=%s",(target_discovery,)).fetchone(),('00'*32,'interrupted'))
                 self.assertEqual(conn.execute("select result from whatnext_private.reserve(%s,%s,decode(repeat('ab',32),'hex'),'test','en')",(target,str(uuid.uuid4()))).fetchone()[0],'not_admitted')
                 self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_erase_account_batch(uuid,uuid)','execute')").fetchone()[0])

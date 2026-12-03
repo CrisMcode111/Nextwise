@@ -23,7 +23,7 @@ class Ledger:
         self.key=key; self.state='reserved'; return ('reserved',self.id,self.attempt)
     def claim(self,*args): self.state='running'; return True
     def consume(self,*args): self.stages.append(args[-1]); return True
-    def complete(self,user,discovery,attempt,lease,novelty): self.state='completed'; return [uuid4() for _ in novelty]
+    def complete(self,user,discovery,attempt,lease,novelty,source_dates): self.state='completed'; self.source_dates=source_dates; return [uuid4() for _ in novelty]
     def finish(self,user,discovery,attempt,lease,outcome): self.state=outcome; return True
 
 
@@ -48,6 +48,7 @@ def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate()
               digest_key=b'x'*32,engine_version='fixture')
     result=beta_workflow.execute(**args)
     assert ledger.user==user and ledger.state=='completed'
+    assert ledger.source_dates==[False]
     assert ledger.stages==['planning','search','assessment'] and calls==['model','search','model']
     assert result['recommendations'][0]['source_quote']==QUOTE and result['recommendations'][0]['recommendation_id']
     with pytest.raises(beta_workflow.Rejected, match='existing'): beta_workflow.execute(**args)
