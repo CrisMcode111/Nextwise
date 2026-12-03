@@ -40,6 +40,9 @@ class Ledger:
     def admin_erase_account_batch(self, actor, user):
         return self._call('select whatnext_private.admin_erase_account_batch(%s,%s)', (actor,user))[0]
 
+    def admin_prepare_auth_deletion(self, actor, user):
+        return self._call('select whatnext_private.admin_prepare_auth_deletion(%s,%s)', (actor,user))[0]
+
     def admin_update_limits(self, actor, values):
         return self._call('select whatnext_private.admin_update_limits(%s,%s,%s,%s,%s,%s,%s)',
                           (actor,values['version'],values['max_admitted'],values['user_daily'],values['user_monthly'],

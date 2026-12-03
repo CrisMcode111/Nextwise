@@ -280,7 +280,7 @@ class PackagedHTTPTests(unittest.TestCase):
             target=str(uuid.uuid4());target_discovery=str(uuid.uuid4());target_recommendation=str(uuid.uuid4())
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute('insert into auth.users(id) values(%s)',(target,))
-                conn.execute("insert into whatnext_private.beta_users(user_id,status) values(%s,'admitted')",(target,))
+                conn.execute("insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(%s,%s,'admitted')",(target,target))
                 conn.execute("insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'test','en','completed')",(target_discovery,target))
                 conn.execute("insert into whatnext_private.recommendation_refs(id,discovery_id) values(%s,%s)",(target_recommendation,target_discovery))
                 conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence','private fixture',%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4())))
@@ -311,6 +311,24 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute("select result from whatnext_private.reserve(%s,%s,decode(repeat('ab',32),'hex'),'test','en')",(target,str(uuid.uuid4()))).fetchone()[0],'not_admitted')
                 self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_erase_account_batch(uuid,uuid)','execute')").fetchone()[0])
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where action='account_application_erasure_completed' and target_user_id=%s",(target,)).fetchone()[0],1)
+            self.assertEqual(post('admin_prepare_auth_deletion',erase,'fixture-other')[0],403)
+            self.assertEqual(post('admin_prepare_auth_deletion',erase,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'quota_period_active'}))
+            with self.assertRaises(psycopg.Error):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('delete from auth.users where id=%s',(target,))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.discoveries set quota_day=current_date-interval '60 days',quota_month=date_trunc('month',current_date-interval '60 days')::date where id=%s",(target_discovery,))
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_prepare_auth_deletion(uuid,uuid)','execute')").fetchone()[0])
+            self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'ready'}))
+            self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'ready'}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where action='auth_deletion_prepared' and target_user_id=%s",(target,)).fetchone()[0],1)
+                conn.execute('delete from auth.users where id=%s',(target,))
+                self.assertEqual(conn.execute('select auth_user_id,status from whatnext_private.beta_users where user_id=%s',(target,)).fetchone(),(None,'revoked'))
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where id=%s',(target_discovery,)).fetchone()[0],1)
+                self.assertEqual(conn.execute('select whatnext_private.admit(%s)',(target,)).fetchone()[0],'revoked')
+            self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'identity_absent'}))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

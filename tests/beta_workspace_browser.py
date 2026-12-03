@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
+            elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
@@ -147,6 +148,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-status').textContent.includes('Une exécution est encore active')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-status').textContent.includes('Une exécution est encore active')")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Vérifier la préparation')).click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-status').textContent.includes('La période de quota')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-status').textContent.includes('La période de quota')")
         browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Supprimer un lot')).click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-status').textContent === 'Avis expirés supprimés : 3'"):break
@@ -163,4 +169,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:
-        release.set();process.terminate();process.wait(timeout=10);server.shutdown();server.server_close();worker.join(timeout=3)
+        release.set();process.terminate()
+        try: process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill();process.wait(timeout=10)
+        finally:
+            server.shutdown();server.server_close();worker.join(timeout=3)
