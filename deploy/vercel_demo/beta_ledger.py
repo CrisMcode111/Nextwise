@@ -43,6 +43,13 @@ class Ledger:
     def admin_prepare_auth_deletion(self, actor, user):
         return self._call('select whatnext_private.admin_prepare_auth_deletion(%s,%s)', (actor,user))[0]
 
+    def admin_billing_observation(self, provider, month):
+        return self._call('select whatnext_private.admin_billing_observation(%s,%s)', (provider,month))[0]
+
+    def admin_record_billing_observation(self, actor, values):
+        return self._call('select whatnext_private.admin_record_billing_observation(%s,%s,%s,%s,%s,%s)',
+                          (actor,values['provider'],values['month'],values['expected'],values['total_microusd'],values['source']))[0]
+
     def admin_update_limits(self, actor, values):
         return self._call('select whatnext_private.admin_update_limits(%s,%s,%s,%s,%s,%s,%s)',
                           (actor,values['version'],values['max_admitted'],values['user_daily'],values['user_monthly'],

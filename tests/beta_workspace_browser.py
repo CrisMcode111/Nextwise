@@ -21,9 +21,10 @@ release=threading.Event()
 with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_errors=True) as temp:
     bundle=Path(temp)/'bundle';build(bundle)
     class Handler(SimpleHTTPRequestHandler):
+        billing_request=None
         def log_message(self,*args): pass
         def do_POST(self):
-            length=int(self.headers.get('Content-Length','0'));self.rfile.read(length)
+            length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
@@ -33,6 +34,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
             elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
+            elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1}
+            elif self.path=='/api/admin/billing-record': Handler.billing_request=json.loads(body);value={'recorded':True}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
@@ -118,6 +121,15 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
+        browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Aucun relevé enregistré.')"):break
+            time.sleep(.1)
+        browser.evaluate("[...document.querySelectorAll('#admin-overview input')].find(x=>x.max==='1000000000000').value='125000'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Enregistrer le relevé').click()")
+        for _ in range(50):
+            if Handler.billing_request is not None:break
+            time.sleep(.1)
+        assert Handler.billing_request=={'provider':'openai','month':'2026-01','expected':0,'total_microusd':125000,'source':'invoice'}
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les utilisateurs').click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('%s')"%USER):break

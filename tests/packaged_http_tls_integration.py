@@ -343,6 +343,29 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("insert into whatnext_private.admin_audit(actor_id,action) values(%s,'fixture_former_owner')",(former_actor,))
                 self.assertEqual(conn.execute('select whatnext_private.admin_prepare_auth_deletion(%s,%s)',(former_actor,former_actor)).fetchone()[0],'unavailable')
             self.assertEqual(post('admin_prepare_auth_deletion',{'user_id':former_actor}),(200,{'status':'actor_review_required'}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            billing={'provider':'openai','month':'2026-01'}
+            self.assertEqual(post('admin_billing_get',billing,'fixture-other')[0],403)
+            self.assertEqual(post('admin_billing_get',billing,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_billing_get',{'provider':'openai','month':'2026-13'})[0],401)
+            code,initial=post('admin_billing_get',billing);self.assertEqual(code,200);self.assertIsNone(initial['observation'])
+            record={**billing,'expected':0,'total_microusd':125000,'source':'invoice'}
+            self.assertEqual(post('admin_billing_record',{**record,'total_microusd':True})[0],401)
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute("select whatnext_private.admin_record_billing_observation(%s,'openai','2026-01-01',0,125000,'invoice')",(str(uuid.uuid4()),))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(lambda _:post('admin_billing_record',record)[0],range(2)))
+            self.assertEqual(sorted(outcomes),[200,409])
+            self.assertEqual(post('admin_billing_record',{**record,'expected':1,'total_microusd':150000,'source':'dashboard'}),(200,{'recorded':True}))
+            code,current=post('admin_billing_get',billing);self.assertEqual(code,200)
+            self.assertEqual((current['observation']['revision'],current['observation']['total_microusd'],current['observation']['source_type']),(2,150000,'dashboard'))
+            self.assertEqual([x['revision'] for x in current['history']],[2,1])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute("select array_agg(total_microusd order by revision) from whatnext_private.billing_observations where provider='openai'").fetchone()[0],[125000,150000])
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_record_billing_observation(uuid,text,date,bigint,bigint,text)','execute')").fetchone()[0])
+                self.assertEqual(conn.execute('select confirmed_cost_microusd,estimated_cost_microusd from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone(),(None,None))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):
