@@ -116,6 +116,10 @@ class handler(BaseHTTPRequestHandler):
             reason=str(exc)
             status=429 if reason=='quota_exhausted' else 403 if reason in ('waiting','suspended','revoked','not_admitted') else 409 if reason in ('active','existing','idempotency_conflict','continuation_unavailable') else 503
             self.respond(status,{'message':'Discovery is unavailable.','reason':reason})
+        except online.ProviderFailure as exc:
+            if exc.kind=='search_query_blocked':
+                self.respond(422,{'message':'Discovery stopped before search. Review the project for sensitive information; the planning call may have used your allowance.','reason':'search_query_blocked'}); return
+            self.respond(400,{'message':'The request could not be accepted.'})
         except (ValueError,TypeError,KeyError):
             self.respond(400,{'message':'The request could not be accepted.'})
         except Exception:

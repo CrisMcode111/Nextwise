@@ -104,6 +104,7 @@
     'Repository could not be read.':'Impossible de lire le dépôt.',
     'Describe your project in at least 20 characters.':'Décrivez votre projet en au moins 20 caractères.',
     'Browser storage is unavailable. Discovery was not started.':'Le stockage du navigateur est indisponible. La recherche n’a pas été lancée.',
+    'Discovery stopped before search. Review the project for sensitive information; the planning call may have used your allowance.':'La recherche a été arrêtée avant l’interrogation des sources. Vérifiez les informations sensibles dans le projet ; l’appel de planification peut avoir consommé votre quota.',
     'Enter a clarification of up to 2,000 characters.':'Saisissez une précision de 2 000 caractères maximum.',
     'Discovery is in progress…':'Recherche en cours…','Discover AI opportunities':'Découvrir des pistes IA',
     'Discovery did not complete.':'La recherche n’a pas abouti.','Discovery failed.':'La recherche a échoué.',

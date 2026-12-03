@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         def log_message(self,*args): pass
         def do_POST(self):
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
+            code=200
             if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
@@ -45,12 +46,15 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/evolution-edit': value={'updated':True}
             elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
-                release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
+                if 'SYNTHETIC_GUARD' in json.loads(body)['project']:
+                    code=422;value={'reason':'search_query_blocked','message':'synthetic server message'}
+                else:
+                    release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
                                        {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
                                         'source_quote':'Publication date: not verified.'}],
                                        'completed_at':'2026-11-30T12:48:00Z'}
             else: value={'authenticated':False}
-            raw=json.dumps(value).encode();self.send_response(200);self.send_header('Content-Type','application/json')
+            raw=json.dumps(value).encode();self.send_response(code);self.send_header('Content-Type','application/json')
             self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
     server=ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(bundle/'public')))
     worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
@@ -114,6 +118,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         browser.evaluate("window.savedGetItem=Storage.prototype.getItem; Storage.prototype.getItem=()=>{throw Error('unavailable')}; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click(); Storage.prototype.getItem=window.savedGetItem")
         assert browser.evaluate("document.querySelector('#account-gate').textContent.includes('Impossible de télécharger')")
         assert browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Se déconnecter')")
+        browser.evaluate("document.querySelector('#project-text').value='SYNTHETIC_GUARD clinic planning test project.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#status').textContent.includes('arrêtée avant')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#status').textContent.includes('arrêtée avant') && document.querySelector('#recommendations').textContent.includes('Synthetic opportunity')")
         browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
         assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/admin.html'%server.server_port})

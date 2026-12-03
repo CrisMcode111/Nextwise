@@ -219,7 +219,7 @@ $('#discover').onclick=async()=>{
   try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),155000);let response;
     try{response=await fetch('/api/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Nextwise-Access':$('#access-code').value},body:JSON.stringify({project:description,history,language:window.NEXTWISE_LANGUAGE||'en',idempotency_key:crypto.randomUUID(),...(continuation||{})}),signal:controller.signal});}finally{clearTimeout(timer);}
-    const result=await response.json();if(!response.ok)throw new Error((result.message||tr('Discovery did not complete.'))+(result.request_id?tr(' Reference: ')+result.request_id:''));
+    const result=await response.json();if(!response.ok)throw new Error((result.reason==='search_query_blocked'?tr('Discovery stopped before search. Review the project for sensitive information; the planning call may have used your allowance.'):(result.message||tr('Discovery did not complete.')))+(result.request_id?tr(' Reference: ')+result.request_id:''));
     if(!result||typeof result.understanding!=='string'||!Array.isArray(result.clarifications)||!Array.isArray(result.recommendations)||result.recommendations.length>3)throw Error(tr('Discovery returned an invalid result.'));
     if(!result.clarifications.length&&!utcTime(result.completed_at))throw Error(tr('Discovery returned an invalid completion time.'));
     const items=result.recommendations.map(item=>cleanItem({...item,discovery_id:result.discovery_id}));if(items.some(x=>!x))throw Error(tr('Discovery returned an invalid opportunity.'));

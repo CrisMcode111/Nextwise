@@ -54,7 +54,9 @@ class PackagedHTTPTests(unittest.TestCase):
             if 'tavily' in url:
                 calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':quote}]}
             calls.append('model');schema=body['text']['format']['schema']
-            if schema is api.online.PLAN: value={'understanding':'Synthetic project','clarifications':[],'queries':['recent synthetic scheduling research']}
+            if schema is api.online.PLAN:
+                queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research']
+                value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
             else:
                 item={name:'Unknown' for name in api.online.ITEM['properties']}
                 item.update(innovation='Synthetic service',project_area='Scheduling',classification='concrete_ai_development',
@@ -383,6 +385,16 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute("select array_agg(total_microusd order by revision) from whatnext_private.billing_observations where provider='openai'").fetchone()[0],[125000,150000])
                 self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_record_billing_observation(uuid,text,date,bigint,bigint,text)','execute')").fetchone()[0])
                 self.assertEqual(conn.execute('select confirmed_cost_microusd,estimated_cost_microusd from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone(),(None,None))
+                conn.execute("update whatnext_private.beta_users set status='admitted',auth_user_id=user_id where user_id=%s",(self.other,))
+                conn.execute('update whatnext_private.beta_settings set user_daily=100,user_monthly=100,global_daily=100,global_monthly=100')
+            guarded={'project':'SYNTHETIC_GUARD clinic planning test project.','idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,blocked=post('discover',guarded,'fixture-other')
+            self.assertEqual((code,blocked['reason']),(422,'search_query_blocked'))
+            self.assertEqual(calls[before:],['model']);self.assertNotIn('fixture@example.test',json.dumps(blocked))
+            self.assertEqual(post('discover',guarded,'fixture-other')[0],409)
+            self.assertEqual(calls[before:],['model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select state,planning_calls,search_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,guarded['idempotency_key'])).fetchone(),('failed',1,0,'uncertain'))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

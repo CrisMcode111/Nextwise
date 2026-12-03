@@ -6,6 +6,7 @@ import re
 import threading
 import queue
 import asyncio
+import unicodedata
 import httpx
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
@@ -162,6 +163,27 @@ def validate_plan(plan):
     return plan
 
 
+def validate_public_queries(queries):
+    """Block selected recognizable sensitive patterns; not a PII detector.
+
+    Check the entire batch before any search so a later unsafe query cannot
+    follow an already transmitted earlier query. Never report matched text.
+    """
+    patterns = (
+        r'(?i)\b[\w.%+\-]+@[\w.\-]+\.[a-z]{2,}\b',
+        r'(?i)\b(?:https?://|www\.)\S+',
+        r'(?i)\b(?:password|passwd|api[_ -]?key|secret|access[_ -]?token|bearer)\s*[:=]\s*\S+',
+        r'(?i)\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_\-]{12,}',
+        r'(?<!\d)\+?\d[\d\s().\-]{7,}\d(?!\d)',
+        r'(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----',
+    )
+    for query in queries:
+        normalized=unicodedata.normalize('NFKC',query)
+        normalized=''.join(c for c in normalized if unicodedata.category(c)!='Cf')
+        if any(re.search(pattern,normalized) for pattern in patterns):
+            raise ProviderFailure('search_query_blocked')
+
+
 def discover(project, *, model, search, history=None, now=time.monotonic, language='en', clarification=None):
     if language not in ('en','fr'):
         raise ValueError('Unsupported language.')
@@ -200,6 +222,7 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
     if questions:
         remaining()
         return {'understanding':plan['understanding'],'clarifications':questions,'recommendations':[]}
+    validate_public_queries(queries)
     buckets=[]; seen=set()
     for query in dict.fromkeys(queries):
         result=search(query,min(TAVILY_TIMEOUT,remaining()))
