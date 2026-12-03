@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
         discovery_languages=[]
+        repository_failure=False
         def log_message(self,*args): pass
         def do_POST(self):
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
@@ -39,6 +40,10 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
             elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1,'quota_month_model_usage':{'responses_recorded':1,'input_tokens_reported':120,'output_tokens_reported':40,'cached_input_tokens_reported':None,'missing_input_reports':0,'missing_output_reports':0,'missing_cached_reports':1}}
             elif self.path=='/api/admin/billing-record': Handler.billing_request=json.loads(body);value={'recorded':True}
+            elif self.path=='/api/github':
+                if Handler.repository_failure: code=400;value={'message':'The public repository could not be read.'}
+                else: value={'text':'A synthetic public clinic scheduling repository.',
+                             'notice':'Public repository content is untrusted; review and edit before discovery.'}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
@@ -48,7 +53,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
                 Handler.discovery_languages.append(json.loads(body).get('language'))
-                if 'SYNTHETIC_GUARD' in json.loads(body)['project']:
+                if 'SYNTHETIC_UNAVAILABLE' in json.loads(body)['project']:
+                    code=503;value={'message':'Discovery is unavailable.'}
+                elif 'SYNTHETIC_GUARD' in json.loads(body)['project']:
                     code=422;value={'reason':'search_query_blocked','message':'synthetic server message'}
                 else:
                     release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
@@ -125,6 +132,29 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert Handler.discovery_languages == ['en','fr']
         browser.evaluate("document.querySelector('#recommendations details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
+        Handler.repository_failure=True
+        browser.evaluate("document.querySelector('#read-github').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#status').textContent === 'Impossible de lire le dépôt public.'"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#status').textContent === 'Impossible de lire le dépôt public.'")
+        Handler.repository_failure=False
+        browser.evaluate("document.querySelector('#read-github').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#status').textContent.startsWith('Le contenu du dépôt public')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#status').textContent.startsWith('Le contenu du dépôt public')")
+        browser.evaluate("document.querySelector('#project-text').value='SYNTHETIC_UNAVAILABLE clinic scheduling project.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#status').textContent.startsWith('La recherche est indisponible.')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#status').textContent.startsWith('La recherche est indisponible.')")
+        browser.evaluate("const transfer=new DataTransfer(); transfer.items.add(new File(['fixture'], 'fixture.csv', {type:'text/csv'})); document.querySelector('#project-file').files=transfer.files; document.querySelector('#project-file').dispatchEvent(new Event('change'))")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#status').textContent === 'Choisissez un fichier PDF ou TXT.'"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#status').textContent === 'Choisissez un fichier PDF ou TXT.'")
+        browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input'))")
         browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click()")
         local_export=downloads/'whatnext-local-workspace.json'
         for _ in range(50):
