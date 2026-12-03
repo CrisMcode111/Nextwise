@@ -82,6 +82,7 @@ class handler(BaseHTTPRequestHandler):
             ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
             if not ledger.http_allowance(route):
                 self.respond(429,{'message':'Please try again later.'}); return
+            ledger.admission_legal_approved=approved_legal_content() is not None
             access=beta_cookies.read(self.headers.get('Cookie',''),'access')
             def identify(token):
                 return beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token)
@@ -154,6 +155,7 @@ class handler(BaseHTTPRequestHandler):
             ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
             if not ledger.http_allowance('admission'):
                 self.respond(429,{'message':'Please try again later.'}); return
+            ledger.admission_legal_approved=approved_legal_content() is not None
             access=beta_cookies.read(self.headers.get('Cookie',''),'access')
             user=beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],access)
             admission=ledger.admit(user)
@@ -344,6 +346,7 @@ class handler(BaseHTTPRequestHandler):
             ledger=beta_ledger.Ledger(os.environ['NEXTWISE_DATABASE_URL'])
             if not ledger.http_allowance('github'):
                 self.respond(429,{'message':'Please try again later.'}); return
+            ledger.admission_legal_approved=approved_legal_content() is not None
             token=beta_cookies.read(self.headers.get('Cookie',''),'access')
             user=beta_identity.verified_google_user(os.environ['NEXTWISE_AUTH_URL'],os.environ['NEXTWISE_AUTH_PUBLISHABLE_KEY'],token)
             if ledger.admit(user)!='admitted':

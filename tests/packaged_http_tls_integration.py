@@ -71,11 +71,12 @@ class PackagedHTTPTests(unittest.TestCase):
                 value={'recommendations':[{**item,'source_quote':'A fabricated synthetic quotation absent from the source.'},item,item]}
             return {'status':'completed','usage':{'input_tokens':120,'output_tokens':40,'input_tokens_details':{'cached_tokens':20}},
                     'output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}]}
+        legal={lang:{key:'Synthetic approved '+lang+' '+key for key in ('privacy','terms','beta')} for lang in ('en','fr')}
         env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1','NEXTWISE_AUTH_URL':'https://project.supabase.co',
              'NEXTWISE_AUTH_PUBLISHABLE_KEY':'fixture','NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
              'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':DSN,
              'NEXTWISE_DIGEST_KEY':'x'*32,'OPENAI_API_KEY':'fixture','TAVILY_API_KEY':'fixture','VERCEL':'1',
-             'NEXTWISE_BETA_OWNER_USER_ID':self.user}
+             'NEXTWISE_BETA_OWNER_USER_ID':self.user,'NEXTWISE_BETA_LEGAL_APPROVED':'1','NEXTWISE_BETA_LEGAL_CONTENT':json.dumps(legal)}
         def post(route,body,token='fixture-user',origin='https://beta.example'):
             request=Request('http://127.0.0.1:%s/api/index?route=%s' % (self.server.server_port,route),
                 data=(json.dumps(body).encode() if body is not None else b''),headers={'Origin':origin,'Sec-Fetch-Site':'same-origin',
@@ -89,6 +90,11 @@ class PackagedHTTPTests(unittest.TestCase):
             with contextlib.redirect_stdout(captured),contextlib.redirect_stderr(captured):
                 status,result=post('discover',request)
             self.assertEqual(status,200); self.assertEqual(calls,['model','search','model'])
+            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'0'}):
+                self.assertEqual(post('admission',None)[1]['status'],'admitted')
+                self.assertEqual(post('admission',None,'fixture-other')[1]['status'],'legal_unavailable')
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    self.assertEqual(conn.execute('select count(*) from whatnext_private.beta_users where user_id=%s',(self.other,)).fetchone()[0],0)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 tables=conn.execute("select tablename from pg_catalog.pg_tables where schemaname='whatnext_private'").fetchall()
                 retained=''.join(conn.execute(sql.SQL('select coalesce(json_agg(t)::text,\'\') from whatnext_private.{} t').format(sql.Identifier(name))).fetchone()[0] for (name,) in tables)
@@ -255,7 +261,6 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(post('admin_registration',opening)[0],403)
             with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1','NEXTWISE_BETA_LEGAL_CONTENT':''}):
                 self.assertEqual(post('admin_registration',opening)[0],403)
-            legal={lang:{key:'Synthetic approved '+lang+' '+key for key in ('privacy','terms','beta')} for lang in ('en','fr')}
             with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1','NEXTWISE_BETA_LEGAL_CONTENT':json.dumps(legal)}):
                 self.assertEqual(post('admin_registration',opening),(200,{'updated':True}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:

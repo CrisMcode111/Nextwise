@@ -21,7 +21,8 @@ class Ledger:
                 return cursor.fetchone()
 
     def admit(self, user):
-        return self._call('select whatnext_private.admit(%s)', (user,))[0]
+        return self._call('select whatnext_private.admit_with_legal(%s,%s)',
+                          (user,getattr(self,'admission_legal_approved',False)))[0]
 
     def http_allowance(self, route):
         return self._call('select whatnext_private.take_http_allowance(%s)', (route,))[0]

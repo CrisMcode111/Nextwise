@@ -217,7 +217,7 @@ def test_ledger_parameterizes_calls_and_requires_verified_tls():
     def connect(dsn,**kwargs): seen['options']=kwargs; return Connection()
     ledger=beta_ledger.Ledger('fixture',connect=connect)
     assert ledger.admit('test-input')=='admitted'
-    assert seen['params']==('test-input',) and 'test-input' not in seen['sql']
+    assert seen['params']==('test-input',False) and 'test-input' not in seen['sql']
     assert seen['options']['sslmode']=='verify-full' and seen['options']['prepare_threshold'] is None
 
 

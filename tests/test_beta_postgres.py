@@ -112,8 +112,9 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertNotEqual(denied.returncode, 0)
         denied = self.sql('set role anon; select * from whatnext_private.discoveries', check=False)
         self.assertNotEqual(denied.returncode, 0)
-        allowed = self.sql("set role service_role; select whatnext_private.admit('%s')" % users[0])
+        allowed = self.sql("set role service_role; select whatnext_private.admit_with_legal('%s',true)" % users[0])
         self.assertEqual(allowed.stdout.strip(), 'admitted')
+        self.assertNotEqual(self.sql("set role service_role; select whatnext_private.admit('%s')" % users[0],check=False).returncode,0)
         denied = self.sql('set role service_role; select * from whatnext_private.discoveries', check=False)
         self.assertNotEqual(denied.returncode, 0)
         self.assertEqual(self.sql("select count(*) from whatnext_private.discovery_attempts").stdout.strip(), '1')
@@ -330,6 +331,18 @@ class BetaPostgresTests(unittest.TestCase):
         end $$;
         """)
 
+    def test_legal_admission_gate_keeps_existing_access_without_promoting(self):
+        admitted,waiting,new_user=(str(uuid.uuid4()) for _ in range(3))
+        self.sql("insert into auth.users(id) values ('%s'),('%s'),('%s')" % (admitted,waiting,new_user))
+        self.sql("insert into whatnext_private.beta_users(user_id,auth_user_id,status) values ('%s','%s','admitted'),('%s','%s','waiting')" % (admitted,admitted,waiting,waiting))
+        self.sql('update whatnext_private.beta_settings set registration_enabled=true,max_admitted=1000')
+        self.assertEqual(self.sql("set role service_role; select whatnext_private.admit_with_legal('%s',false)" % admitted).stdout.strip(),'admitted')
+        self.assertEqual(self.sql("set role service_role; select whatnext_private.admit_with_legal('%s',false)" % waiting).stdout.strip(),'waiting')
+        self.assertEqual(self.sql("set role service_role; select whatnext_private.admit_with_legal('%s',false)" % new_user).stdout.strip(),'legal_unavailable')
+        self.assertEqual(self.sql("select count(*) from whatnext_private.beta_users where user_id='%s'" % new_user).stdout.strip(),'0')
+        self.assertEqual(self.sql("set role service_role; select whatnext_private.admit_with_legal('%s',true)" % waiting).stdout.strip(),'admitted')
+        self.assertNotEqual(self.sql("set role authenticated; select whatnext_private.admit_with_legal('%s',true)" % new_user,check=False).returncode,0)
+
     def test_shutdown_stops_each_provider_stage(self):
         self.sql("""
         do $$
@@ -400,7 +413,7 @@ class BetaPostgresTests(unittest.TestCase):
         # psycopg adapter. No test authentication route is added to the app.
         test = self
         class TestLedger(beta_ledger.Ledger):
-            def __init__(self): pass
+            def __init__(self): self.admission_legal_approved=True
             def _call(self, sql, args):
                 def literal(value):
                     if value is None: return 'null'
