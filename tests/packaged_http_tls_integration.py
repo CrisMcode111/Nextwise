@@ -44,7 +44,7 @@ class PackagedHTTPTests(unittest.TestCase):
         cls.addClassCleanup(cls.server.server_close);cls.addClassCleanup(cls.server.shutdown)
 
     def test_complete_packaged_http_workflow(self):
-        api=self.api; calls=[]
+        api=self.api; calls=[]; prompts=[]
         original_verify=api.beta_identity.verified_google_user
         def verify(url,key,token):
             uid=self.user if token=='fixture-user' else self.other
@@ -60,7 +60,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':quote},
                     {'url':'https://example.com/conflict','content':quote,'published_date':'2025-01-01'},
                     {'url':'https://example.com/conflict','content':quote,'published_date':'2025-02-01'}]}
-            calls.append('model');schema=body['text']['format']['schema']
+            calls.append('model');prompts.append(body['input']);schema=body['text']['format']['schema']
             if schema is api.online.PLAN:
                 queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
                 value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
@@ -557,6 +557,16 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,usage_status from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone(),('interrupted',1,'uncertain'))
+            for language in ('fr','en'):
+                before=len(prompts)
+                code,localized=post('discover',{'project':'A synthetic clinic requires scheduling support.',
+                    'language':language,'idempotency_key':str(uuid.uuid4())},'fixture-other')
+                self.assertEqual(code,200)
+                self.assertEqual(localized['recommendations'][0]['source_quote'],quote)
+                self.assertEqual(len(prompts[before:]),2)
+                self.assertTrue(all(('in French' if language=='fr' else 'in English') in prompt for prompt in prompts[before:]))
+                self.assertIn('Do not translate source_quote',prompts[-1])
+                self.assertIn('fournisseur de recherche' if language=='fr' else 'search-provider',localized['notice'])
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):

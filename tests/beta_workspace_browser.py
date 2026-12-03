@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     bundle=Path(temp)/'bundle';build(bundle)
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
+        discovery_languages=[]
         def log_message(self,*args): pass
         def do_POST(self):
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
@@ -46,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/evolution-edit': value={'updated':True}
             elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
+                Handler.discovery_languages.append(json.loads(body).get('language'))
                 if 'SYNTHETIC_GUARD' in json.loads(body)['project']:
                     code=422;value={'reason':'search_query_blocked','message':'synthetic server message'}
                 else:
@@ -75,6 +77,13 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         for _ in range(100):
             if browser.evaluate("document.querySelector('#discover')?.onclick != null"):break
             time.sleep(.1)
+        browser.evaluate("localStorage.setItem('nextwise.language','en'); location.reload()")
+        for _ in range(100):
+            try:
+                if browser.evaluate("document.documentElement.lang === 'en' && document.querySelector('#discover')?.onclick != null"):break
+            except RuntimeError:
+                pass
+            time.sleep(.1)
         assert browser.evaluate("!document.querySelector('.assistant-layout').hidden")
         assert browser.evaluate("window.NEXTWISE_WORKSPACE_KEY==='nextwise.online.workspace.v2.user.%s'"%USER)
         browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click();")
@@ -95,7 +104,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#discovery-activity').hidden"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
-        browser.evaluate("localStorage.setItem('nextwise.language','fr'); location.reload()")
+        assert Handler.discovery_languages == ['en']
+        browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:
                 if browser.evaluate("document.documentElement.lang === 'fr' && document.querySelector('#discover')?.onclick != null"):break
@@ -103,8 +113,16 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 pass  # The execution context can be replaced during reload.
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discover').textContent === 'Découvrir des pistes IA'")
+        assert Handler.discovery_languages == ['en']
         assert browser.evaluate("document.querySelector('#project-text').value === 'A synthetic clinic requires scheduling support.'")
         assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Résultats de la recherche')")
+        browser.evaluate("document.querySelector('#recommendations details').open=true")
+        assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
+        browser.evaluate("document.querySelector('#discover').click()")
+        for _ in range(60):
+            if len(Handler.discovery_languages)>=2 and browser.evaluate("document.querySelector('#discovery-activity').hidden"):break
+            time.sleep(.1)
+        assert Handler.discovery_languages == ['en','fr']
         browser.evaluate("document.querySelector('#recommendations details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
         browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click()")

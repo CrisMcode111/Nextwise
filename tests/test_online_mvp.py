@@ -128,6 +128,22 @@ class OnlineTests(unittest.TestCase):
             self.assertEqual(result['recommendations'][0]['source_quote'],QUOTE)
             self.assertIn('in French' if language=='fr' else 'in English',prompts[0])
             self.assertIn('Do not translate source_quote',prompts[1])
+            self.assertIn('fournisseur de recherche' if language=='fr' else 'search-provider',result['notice'])
+
+    def test_language_of_empty_discovery_notices(self):
+        online=self.api.online
+        def model(prompt,schema,timeout):
+            if schema is online.PLAN:
+                return {'understanding':'Synthetic project','clarifications':[],'queries':['named synthetic AI tool for project']}
+            return {'recommendations':[]}
+        for language in ('en','fr'):
+            for entries,expected in [([], 'Aucune source' if language=='fr' else 'No usable source'),
+                                     ([{'url':'https://example.com/a','content':QUOTE}],
+                                      'Aucune opportunité' if language=='fr' else 'No supported opportunities')]:
+                with self.subTest(language=language,has_source=bool(entries)):
+                    result=online.discover('A synthetic clinic requires scheduling support.',language=language,
+                                           model=model,search=lambda q,t:{'results':entries})
+                    self.assertTrue(result['notice'].startswith(expected))
         with self.assertRaises(ValueError):
             online.discover('A synthetic clinic requires scheduling support.',language='de',model=None,search=None)
 
