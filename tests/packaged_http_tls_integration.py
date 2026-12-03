@@ -324,11 +324,25 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'ready'}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where action='auth_deletion_prepared' and target_user_id=%s",(target,)).fetchone()[0],1)
+                conn.execute("update whatnext_private.discoveries set quota_day=current_date,quota_month=date_trunc('month',current_date)::date where id=%s",(target_discovery,))
+            with self.assertRaises(psycopg.Error):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('delete from auth.users where id=%s',(target,))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select auth_user_id from whatnext_private.beta_users where user_id=%s',(target,)).fetchone()[0],uuid.UUID(target))
+                conn.execute("update whatnext_private.discoveries set quota_day=current_date-interval '60 days',quota_month=date_trunc('month',current_date-interval '60 days')::date where id=%s",(target_discovery,))
                 conn.execute('delete from auth.users where id=%s',(target,))
                 self.assertEqual(conn.execute('select auth_user_id,status from whatnext_private.beta_users where user_id=%s',(target,)).fetchone(),(None,'revoked'))
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where id=%s',(target_discovery,)).fetchone()[0],1)
                 self.assertEqual(conn.execute('select whatnext_private.admit(%s)',(target,)).fetchone()[0],'revoked')
             self.assertEqual(post('admin_prepare_auth_deletion',erase),(200,{'status':'identity_absent'}))
+            former_actor=str(uuid.uuid4())
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute('insert into auth.users(id) values(%s)',(former_actor,))
+                conn.execute("insert into whatnext_private.beta_users(user_id,auth_user_id,status,erasure_requested_at,erasure_completed_at) values(%s,%s,'revoked',clock_timestamp(),clock_timestamp())",(former_actor,former_actor))
+                conn.execute("insert into whatnext_private.admin_audit(actor_id,action) values(%s,'fixture_former_owner')",(former_actor,))
+                self.assertEqual(conn.execute('select whatnext_private.admin_prepare_auth_deletion(%s,%s)',(former_actor,former_actor)).fetchone()[0],'unavailable')
+            self.assertEqual(post('admin_prepare_auth_deletion',{'user_id':former_actor}),(200,{'status':'actor_review_required'}))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):
