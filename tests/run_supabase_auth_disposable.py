@@ -29,13 +29,16 @@ def sql(statement):
     return result.stdout.strip()
 
 
-def token():
+def signed_token(claims):
     def b64(data): return base64.urlsafe_b64encode(data).rstrip(b'=')
     head = b64(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',', ':')).encode())
-    body = b64(json.dumps({'role': 'service_role', 'iss': 'supabase',
-                           'exp': int(time.time()) + 600}, separators=(',', ':')).encode())
+    body = b64(json.dumps(claims, separators=(',', ':')).encode())
     content = head + b'.' + body
     return (content + b'.' + b64(hmac.new(secret.encode(), content, hashlib.sha256).digest())).decode()
+
+
+def token():
+    return signed_token({'role':'service_role','iss':'supabase','exp':int(time.time())+600})
 
 
 HTTP = r'''
@@ -52,9 +55,9 @@ except urllib.error.HTTPError as error:
 '''
 
 
-def request(method, path, body=None):
+def request(method, path, body=None, bearer=None):
     result = docker('exec', client, 'python', '-c', HTTP, method, path,
-                    '-' if body is None else json.dumps(body), token(),
+                    '-' if body is None else json.dumps(body), token() if bearer is None else bearer,
                     text=True, capture_output=True)
     return json.loads(result.stdout)
 
@@ -106,6 +109,15 @@ try:
         if response['status'] != 200: raise RuntimeError('Synthetic user creation failed: '+str(response['status']))
         users.append(str(uuid.UUID(json.loads(response['body'])['id'])))
     owner, target = users
+    login=request('POST','/token?grant_type=password',{'email':'fixture0@example.test','password':'Synthetic-test-password-2026!'})
+    if login['status'] != 200: raise AssertionError('Synthetic login failed')
+    access=json.loads(login['body'])['access_token']
+    assert request('GET','/user',bearer=access)['status']==200
+    head,body,signature=access.split('.')
+    forged=head+'.'+body+'.'+('A' if signature[0]!='A' else 'B')+signature[1:]
+    expired=signed_token({'sub':owner,'role':'authenticated','aud':'authenticated','iss':'supabase','exp':int(time.time())-120})
+    assert request('GET','/user',bearer=forged)['status'] in (401,403)
+    assert request('GET','/user',bearer=expired)['status'] in (401,403)
     sql(f"select whatnext_private.admit('{owner}'); select whatnext_private.admit('{target}');")
     discovery = str(uuid.uuid4())
     sql(f"insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values('{discovery}','{target}',gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'fixture','en','completed');")
@@ -120,7 +132,7 @@ try:
     assert sql(f"select status,auth_user_id is null from whatnext_private.beta_users where user_id='{target}';") == 'revoked|t'
     assert sql(f"select count(*) from whatnext_private.discoveries where id='{discovery}';") == '1'
     assert request('GET', '/admin/users/'+target)['status'] == 404
-    print('PASS: real local Supabase Auth rejects unprepared deletion and deletes prepared synthetic identity; tombstone retained')
+    print('PASS: real local Supabase Auth validates a session, rejects forged/expired tokens and deletes only a prepared synthetic identity; tombstone retained')
 finally:
     subprocess.run(['docker', 'rm', '-f', client, auth, db], stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=False)

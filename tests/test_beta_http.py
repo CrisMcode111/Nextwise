@@ -45,6 +45,17 @@ def test_packaged_auth_routes_enforce_cookie_and_origin():
             assert '__Host-wn-pkce=' in head and 'Secure; HttpOnly; SameSite=Lax' in head
             status,_,_=dispatch('GET','/api/index?route=auth_callback&code=not-a-uuid',{'Cookie':'__Host-wn-pkce=fixture'})
             assert status==401
+            valid_code='00000000-0000-0000-0000-000000000001'
+            with patch.object(api.beta_http.beta_auth,'exchange',side_effect=AssertionError('unexpected exchange')) as exchange:
+                for path in (f'/api/index?route=auth_callback&code={valid_code}&next=https://evil.example',
+                             f'/api/index?route=auth_callback&code={valid_code}&code={valid_code}',
+                             '/api/index?route=auth_callback'):
+                    status,head,_=dispatch('GET',path,{'Cookie':'__Host-wn-pkce=fixture'})
+                    assert status==401 and 'Location:' not in head
+                assert not exchange.called
+            with patch.object(api.beta_http.beta_auth,'exchange',side_effect=ValueError('bad verifier')):
+                status,head,_=dispatch('GET',f'/api/index?route=auth_callback&code={valid_code}',{})
+                assert status==401 and 'Location:' not in head and '__Host-wn-access=' in head and 'Max-Age=0' in head
             with patch.object(api.beta_http.beta_auth,'exchange',return_value=('access.fixture','refresh.fixture')), \
                  patch.object(api.beta_http.beta_identity,'verified_google_user',return_value='fixture'):
                 status,head,body=dispatch('GET','/api/index?route=auth_callback&code=00000000-0000-0000-0000-000000000001',{'Cookie':'__Host-wn-pkce=fixture'})
@@ -107,3 +118,35 @@ def test_packaged_discovery_rejects_missing_session_without_provider_calls():
              patch.object(api.online,'post_json',side_effect=AssertionError('paid call forbidden')):
             api.handler(conn,('127.0.0.1',0),SimpleNamespace(server_port=80))
         assert int(bytes(conn.output).split()[1])==400
+
+
+def test_packaged_discovery_rejects_unverified_sessions_without_provider_calls():
+    with tempfile.TemporaryDirectory() as temp:
+        bundle=Path(temp)/'bundle';build_online_mvp.build(bundle)
+        spec=importlib.util.spec_from_file_location('packaged_session_rejection',bundle/'api/index.py')
+        api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+        class Ledger:
+            def __init__(self,*args): pass
+            def http_allowance(self,route): return True
+            def reconcile_expired(self): raise AssertionError('session must fail first')
+        data=json.dumps({'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid4())}).encode()
+        class Connection:
+            def __init__(self,token): self.output=bytearray();self.token=token
+            def makefile(self,*args):
+                lines=['POST /api/index?route=discover HTTP/1.1','Host: beta.example','Connection: close',
+                       'Origin: https://beta.example','Sec-Fetch-Site: same-origin','Content-Type: application/json',
+                       'Cookie: __Host-wn-access='+self.token,f'Content-Length: {len(data)}']
+                return io.BytesIO(('\r\n'.join(lines)+'\r\n\r\n').encode()+data)
+            def sendall(self,data): self.output.extend(data)
+        env={'NEXTWISE_BETA_AUTH_ENABLED':'1','NEXTWISE_BETA_DISCOVERY_ENABLED':'1',
+             'NEXTWISE_AUTH_URL':'https://project.supabase.co','NEXTWISE_AUTH_PUBLISHABLE_KEY':'fixture',
+             'NEXTWISE_AUTH_CALLBACK':'https://beta.example/api/auth/callback',
+             'NEXTWISE_AUTH_CALLBACK_ALLOWLIST':'https://beta.example/api/auth/callback','NEXTWISE_DATABASE_URL':'fixture',
+             'NEXTWISE_DIGEST_KEY':'x'*32,'OPENAI_API_KEY':'fixture','TAVILY_API_KEY':'fixture'}
+        with patch.dict('os.environ',env),patch.object(api.beta_ledger,'Ledger',Ledger), \
+             patch.object(api.online,'post_json',side_effect=AssertionError('paid call forbidden')), \
+             patch.object(api.beta_identity,'verified_google_user',side_effect=api.beta_identity.IdentityError('invalid_session')):
+            for token in ('expired-fixture','forged-fixture','unverified-fixture'):
+                conn=Connection(token);api.handler(conn,('127.0.0.1',0),SimpleNamespace(server_port=80))
+                head,body=bytes(conn.output).split(b'\r\n\r\n',1)
+                assert int(head.split()[1])!=200 and token not in body.decode()
