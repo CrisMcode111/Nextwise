@@ -58,6 +58,8 @@
   Object.assign(french,{'Administrative audit':'Historique administratif','Load audit history':'Charger l’historique','Audit history could not be loaded.':'Impossible de charger l’historique.','Actor':'Auteur','Target user':'Utilisateur concerné','Details':'Détails','Time':'Date et heure'});
   Object.assign(french,{'Account data export':'Export des donn\u00e9es du compte','User ID':'Identifiant utilisateur','Load JSON page':'Charger une page JSON','Download JSON':'T\u00e9l\u00e9charger le JSON','Account':'Compte','Discoveries':'Recherches','Feedback':'Avis','Export could not be loaded.':'Impossible de charger l\u2019export.','Export includes account, discovery and feedback records only; browser-local projects and authentication provider data are separate.':'L\u2019export inclut uniquement le compte, les recherches et les avis ; les projets locaux et les donn\u00e9es du fournisseur d\u2019authentification sont distincts.'});
   Object.assign(french,{'Recommendation metadata':'M\u00e9tadonn\u00e9es des recommandations','Attempt metadata':'M\u00e9tadonn\u00e9es des tentatives','Export includes account, discovery, feedback, recommendation and attempt metadata; browser-local projects and authentication provider data are separate.':'L\u2019export inclut les donn\u00e9es du compte, des recherches, des avis, des recommandations et des tentatives ; les projets locaux et les donn\u00e9es du fournisseur d\u2019authentification sont distincts.'});
+  Object.assign(french,{'Feedback retention':'Conservation des avis','Remove a batch of feedback older than 90 days':'Supprimer un lot d’avis de plus de 90 jours','This permanently removes up to 100 expired feedback events and their links. Discovery usage, accounts and investigation text remain. Run again until zero.':'Cette action supprime définitivement jusqu’à 100 avis expirés et leurs liens. Les recherches, comptes et textes des dossiers restent conservés. Répétez jusqu’à zéro.','Remove expired feedback?':'Supprimer les avis expirés ?','Expired feedback removed: ':'Avis expirés supprimés : ','Feedback cleanup failed.':'Échec du nettoyage des avis.'});
+  french['This permanently removes up to 100 expired feedback events and their links. Discovery usage, accounts and investigation text remain. Repeat later to check for more.']='Cette action supprime définitivement jusqu’à 100 avis expirés et leurs liens. Les recherches, comptes et textes des dossiers restent conservés. Vérifiez à nouveau plus tard.';
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -223,6 +225,14 @@
           const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='whatnext-account-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         if(result.next){const next=add('button','Next page',exportArea);next.type='button';next.onclick=()=>{exportCursor=result.next;return exportButton.onclick();};}
       }catch(_){status.textContent=tr('Export could not be loaded.');}finally{exportButton.disabled=false;}};
+      add('h2','Feedback retention',overview);
+      add('p','This permanently removes up to 100 expired feedback events and their links. Discovery usage, accounts and investigation text remain. Repeat later to check for more.',overview);
+      const cleanup=add('button','Remove a batch of feedback older than 90 days',overview);cleanup.type='button';cleanup.className='button quiet';
+      cleanup.onclick=async()=>{if(!window.confirm(tr('Remove expired feedback?')))return;cleanup.disabled=true;try{
+        const response=await fetch('/api/admin/expire-feedback',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        if(!response.ok)throw Error();const result=await response.json();if(!Number.isInteger(result.removed))throw Error();
+        status.textContent=tr('Expired feedback removed: ')+result.removed;
+      }catch(_){status.textContent=tr('Feedback cleanup failed.');}finally{cleanup.disabled=false;}};
       add('h2','Administrative audit',overview);
       const audit=add('div','',overview),showAudit=add('button','Load audit history',overview);showAudit.type='button';showAudit.className='button quiet';let auditCursor=null;
       showAudit.onclick=async()=>{showAudit.disabled=true;audit.replaceChildren();try{

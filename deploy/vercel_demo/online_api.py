@@ -208,6 +208,8 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Administration is unavailable.'}); return
             if route=='admin_shutdown':
                 self.respond(200,{'changed':ledger.admin_shutdown(str(user))}); return
+            if route=='admin_expire_feedback':
+                self.respond(200,{'removed':ledger.admin_expire_feedback(str(user))}); return
             if route=='admin_limits':
                 if not ledger.admin_update_limits(str(user),values):
                     self.respond(409,{'message':'Settings changed. Refresh and retry.'}); return
@@ -301,7 +303,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export'):
+        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export','admin_expire_feedback'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return

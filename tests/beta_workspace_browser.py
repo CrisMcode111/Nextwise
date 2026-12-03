@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/cases-page': value={'cases':[]}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
+            elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
@@ -140,6 +141,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("!!document.querySelector('#admin-overview pre')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview pre').textContent.includes('admitted')")
+        browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Supprimer un lot')).click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-status').textContent === 'Avis expirés supprimés : 3'"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-status').textContent === 'Avis expirés supprimés : 3'")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent.startsWith('T') && x.textContent.endsWith('le JSON'))")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('T') && x.textContent.endsWith('le JSON')).click()")
         downloaded=downloads/'whatnext-account-export.json'

@@ -258,6 +258,24 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertLessEqual(len(page['records']),100);events.extend(page['records']);cursor=page['next']
             self.assertEqual(len(events),206);self.assertEqual(len(events),len({e['id'] for e in events}))
             self.assertTrue(all('idempotency_key' not in e for e in events))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.feedback_events set created_at=clock_timestamp()-interval '91 days' where id<>%s",(events[-1]['id'],))
+                self.assertFalse(conn.execute("select has_function_privilege('anon','whatnext_private.admin_expire_feedback(uuid)','execute')").fetchone()[0])
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            self.assertEqual(post('admin_expire_feedback',None,'fixture-other')[0],403)
+            self.assertEqual(post('admin_expire_feedback',None,origin='https://attacker.example')[0],403)
+            with self.assertRaises(psycopg.IntegrityError):
+                with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                    conn.execute('select whatnext_private.admin_expire_feedback(%s)',(str(uuid.uuid4()),))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events').fetchone()[0],206)
+            self.assertEqual([post('admin_expire_feedback',None)[1]['removed'] for _ in range(4)],[100,100,5,0])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events').fetchone()[0],1)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries').fetchone()[0],1)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.case_feedback_refs').fetchone()[0],0)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_current').fetchone()[0],0)
+                self.assertEqual(conn.execute("select sum((details->>'count')::int) from whatnext_private.admin_audit where action='expired_feedback_removed'").fetchone()[0],205)
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):
