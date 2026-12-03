@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
             elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
-            elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1}
+            elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1,'quota_month_model_usage':{'responses_recorded':1,'input_tokens_reported':120,'output_tokens_reported':40,'cached_input_tokens_reported':None,'missing_input_reports':0,'missing_output_reports':0,'missing_cached_reports':1}}
             elif self.path=='/api/admin/billing-record': Handler.billing_request=json.loads(body);value={'recorded':True}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
@@ -135,6 +135,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Aucun relevé enregistré.')"):break
             time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Jetons d’entrée en cache déclarés') && document.querySelector('#admin-overview').textContent.includes('Inconnu') && document.querySelector('#admin-overview').textContent.includes('Appels autorisés sans réponse enregistrée')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview input')].find(x=>x.max==='1000000000000').value='125000'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Enregistrer le relevé').click()")
         for _ in range(50):
             if Handler.billing_request is not None:break

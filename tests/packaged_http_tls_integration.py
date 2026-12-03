@@ -95,6 +95,20 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(overview['model_usage']['responses_recorded'],2)
             self.assertEqual(overview['model_usage']['input_tokens_reported'],240)
             self.assertIsNone(overview['usage']['recorded_confirmed_cost_microusd'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                month=conn.execute('select to_char(quota_month,\'YYYY-MM\') from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone()[0]
+                conn.execute("update whatnext_private.model_usage_reports set cached_input_tokens=null where stage='planning'")
+            code,monthly=post('admin_billing_get',{'provider':'openai','month':month})
+            self.assertEqual(code,200)
+            self.assertEqual(monthly['quota_month_model_usage'],{'responses_recorded':2,'input_tokens_reported':240,'output_tokens_reported':80,'cached_input_tokens_reported':20,'missing_input_reports':0,'missing_output_reports':0,'missing_cached_reports':1})
+            self.assertEqual(monthly['quota_month_authorized_model_calls'],2)
+            code,empty=post('admin_billing_get',{'provider':'openai','month':'2000-01'})
+            self.assertEqual(code,200);self.assertIsNone(empty['quota_month_model_usage']['input_tokens_reported'])
+            self.assertNotIn('quota_month_model_usage',post('admin_billing_get',{'provider':'tavily','month':month})[1])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.model_usage_reports set cached_input_tokens=20 where stage='planning'")
+                self.assertFalse(conn.execute("select has_function_privilege('authenticated','whatnext_private.admin_billing_observation(text,date)','execute')").fetchone()[0])
+                self.assertFalse(conn.execute("select has_function_privilege('service_role','whatnext_private.admin_billing_observation_base(text,date)','execute')").fetchone()[0])
             self.assertEqual(post('admin_overview',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_overview',None,origin='https://attacker.example')[0],403)
             with patch.dict(os.environ,{'NEXTWISE_BETA_OWNER_USER_ID':''}):
