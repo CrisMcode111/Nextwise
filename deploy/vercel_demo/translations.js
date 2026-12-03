@@ -108,7 +108,7 @@
     'Discovery returned an invalid completion time.':'La recherche a renvoyé une date de fin invalide.',
     'Discovery returned an invalid opportunity.':'La recherche a renvoyé une piste invalide.',
     ' Previous successful discovery results remain visible.':' Les résultats de la dernière recherche réussie restent visibles.',
-    'Untitled project':'Projet sans titre','Source':'Source','Original source':'Source originale',
+    'Untitled project':'Projet sans titre','Previously reviewed opportunity':'Piste examinée précédemment','Source':'Source','Original source':'Source originale',
     'Dismissed':'Écartée','Exploring':'En cours d’exploration','Remembered':'Mémorisée','Active':'Active',
     'What it could improve':'Ce que cette piste pourrait améliorer','How':'Comment',
     'View full analysis':'Voir l’analyse complète','First discovery time unavailable.':'Date de première découverte indisponible.',

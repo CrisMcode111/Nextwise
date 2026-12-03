@@ -22,6 +22,7 @@ function cleanRecord(r){
   if(!r||typeof r!=='object'||!validUrl(r.id))return null;
   const item=cleanItem(r.item);
   return {id:r.id,item,innovation:typeof r.innovation==='string'?r.innovation.slice(0,300):(item?.innovation||'Previously reviewed opportunity').slice(0,300),
+    defaultInnovation:(r.defaultInnovation===true&&r.innovation==='Previously reviewed opportunity')||(typeof r.innovation!=='string'&&!item?.innovation),
     decision:decisions.includes(r.decision)?r.decision:'seen',remembered:r.remembered===true,
     previousDecision:decisions.includes(r.previousDecision)&&r.previousDecision!=='dismiss'?r.previousDecision:'seen',
     notes:typeof r.notes==='string'?r.notes.slice(0,MAX_NOTES):'',progress:['not_started','investigating','completed'].includes(r.progress)?r.progress:'not_started',
@@ -140,7 +141,7 @@ function renderCard(r,parent,location){
   const card=add('article','',parent);card.className='card recommendation';card.dataset.opportunityId=r.id;
   const item=r.item;
   if(item?.project_area){const area=add('p',item.project_area,card);area.className='opportunity-area';}
-  add('h2',item?.innovation||r.innovation,card);
+  add('h2',item?.innovation||(r.defaultInnovation?tr('Previously reviewed opportunity'):r.innovation),card);
   const badge=add('p',r.decision==='dismiss'?tr('Dismissed'):r.decision==='explore'?(r.remembered?tr('Remembered · Exploring'):tr('Exploring')):r.remembered?tr('Remembered'):tr('Active'),card);badge.className='decision-badge';
   if(!item){add('p',tr('An earlier decision was preserved, but the original recommendation and evidence are not available.'),card);safeLink(card,r.id,tr('Original source'));}
   else {
