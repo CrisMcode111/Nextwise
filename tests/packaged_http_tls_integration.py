@@ -104,9 +104,17 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select usage_status from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone()[0],'uncertain')
             feedback={'discovery_id':result['discovery_id'],'recommendation_id':result['recommendations'][0]['recommendation_id'],
                       'event_type':'reason','evaluation':'insufficient_evidence','idempotency_key':str(uuid.uuid4())}
-            self.assertEqual(post('feedback',feedback)[0],200)
+            code,first_feedback=post('feedback',feedback);self.assertEqual(code,200)
+            self.assertEqual(post('feedback',feedback),(200,first_feedback))
+            self.assertEqual(post('feedback',{**feedback,'evaluation':'valuable'})[0],400)
+            self.assertEqual(post('feedback',{**feedback,'discovery_id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4())})[0],400)
+            self.assertEqual(post('feedback',{**feedback,'recommendation_id':str(uuid.uuid4()),'idempotency_key':str(uuid.uuid4())})[0],400)
+            self.assertEqual(post('feedback',{**feedback,'comment':'x'*501,'idempotency_key':str(uuid.uuid4())})[0],400)
             positive={**feedback,'evaluation':'valuable','idempotency_key':str(uuid.uuid4())}
             self.assertEqual(post('feedback',positive)[0],200)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where discovery_id=%s',(result['discovery_id'],)).fetchone()[0],2)
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
             code,overview=post('admin_overview',None)
             self.assertEqual(code,200)
             self.assertEqual(overview['usage']['completed'],1)

@@ -407,6 +407,50 @@ class BetaPostgresTests(unittest.TestCase):
         end $$;
         """)
 
+    def test_feedback_validation_and_denominator_deltas(self):
+        self.sql("""
+        do $$
+        declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); d uuid; d2 uuid; r uuid;
+          k uuid:=gen_random_uuid(); e uuid; before_data jsonb; after_data jsonb; metric text;
+        begin
+          before_data:=whatnext_private.admin_overview()->'feedback';
+          insert into auth.users(id) values(u),(v);
+          insert into whatnext_private.beta_users(user_id,status) values(u,'admitted'),(v,'admitted');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'feedback-matrix','en','completed') returning id into d;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'feedback-matrix','en','completed') returning id into d2;
+          insert into whatnext_private.recommendation_refs(discovery_id) values(d) returning id into r;
+          if whatnext_private.record_feedback(u,gen_random_uuid(),null,'usefulness','4',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(v,d,null,'usefulness','4',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(u,d2,r,'reason','valuable',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(u,d,r,'reason','not_a_reason',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(u,d,null,'reason','valuable',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(u,d,null,'usefulness','6',null,gen_random_uuid()) is not null
+             or whatnext_private.record_feedback(u,d,null,'usefulness','4',repeat('x',501),gen_random_uuid()) is not null then
+            raise exception 'invalid feedback accepted';
+          end if;
+          e:=whatnext_private.record_feedback(u,d,null,'usefulness','4',repeat('x',500),k);
+          if e is null or e<>whatnext_private.record_feedback(u,d,null,'usefulness','4',repeat('x',500),k)
+             or whatnext_private.record_feedback(u,d,null,'usefulness','5',null,k) is not null then
+            raise exception 'feedback idempotency or comment boundary';
+          end if;
+          if whatnext_private.record_feedback(u,d,null,'usefulness','5',null,gen_random_uuid()) is null then raise exception 'feedback update failed'; end if;
+          if (select count(*) from whatnext_private.feedback_events where discovery_id=d)<>2
+             or (select count(*) from whatnext_private.feedback_current where discovery_id=d and event_type='usefulness')<>1 then
+            raise exception 'event history/current mismatch';
+          end if;
+          after_data:=whatnext_private.admin_overview()->'feedback';
+          for metric in select unnest(array['usefulness','relevance','novelty','feasibility','actionability']) loop
+            if (after_data->metric->>'eligible')::int-(before_data->metric->>'eligible')::int<>2
+               or (after_data->metric->>'responses')::int-(before_data->metric->>'responses')::int<>(case when metric='usefulness' then 1 else 0 end)
+               or (after_data->metric->>'missing')::int-(before_data->metric->>'missing')::int<>(case when metric='usefulness' then 1 else 2 end) then
+              raise exception 'incorrect denominator for %',metric;
+            end if;
+          end loop;
+        end $$;
+        """)
+
     def test_vertical_flow_with_verified_auth_boundary_and_real_ledger(self):
         # This test-only adapter transports fixed, validated fixtures through
         # psql inside the isolated container; production uses the parameterized
