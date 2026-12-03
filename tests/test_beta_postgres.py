@@ -304,6 +304,32 @@ class BetaPostgresTests(unittest.TestCase):
         end $$;
         """)
 
+    def test_global_daily_and_monthly_boundaries(self):
+        self.sql("""
+        do $$
+        declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); d uuid; verdict text;
+          day_value date:=(clock_timestamp() at time zone 'Europe/Paris')::date;
+          month_value date:=date_trunc('month',day_value::timestamp)::date;
+          daily_count integer; monthly_count integer;
+        begin
+          insert into auth.users(id) values(u),(v);
+          select count(*) into daily_count from whatnext_private.discoveries where quota_day=day_value;
+          select count(*) into monthly_count from whatnext_private.discoveries where quota_month=month_value;
+          update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true,
+            financial_exposure_accepted=true, max_admitted=100, user_daily=1000,user_monthly=1000,
+            global_daily=daily_count+1,global_monthly=monthly_count+10,quota_timezone='Europe/Paris';
+          perform whatnext_private.admit(u); perform whatnext_private.admit(v);
+          select result,discovery_id into verdict,d from whatnext_private.reserve(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),'global-boundary','en');
+          if verdict<>'reserved' then raise exception 'last daily slot rejected: %',verdict; end if;
+          update whatnext_private.discoveries set state='completed' where id=d;
+          select result into verdict from whatnext_private.reserve(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),'global-boundary','en');
+          if verdict<>'quota_exhausted' then raise exception 'global daily limit bypassed: %',verdict; end if;
+          update whatnext_private.beta_settings set global_daily=daily_count+10,global_monthly=monthly_count+1;
+          select result into verdict from whatnext_private.reserve(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),'global-boundary','en');
+          if verdict<>'quota_exhausted' then raise exception 'global monthly limit bypassed: %',verdict; end if;
+        end $$;
+        """)
+
     def test_shutdown_stops_each_provider_stage(self):
         self.sql("""
         do $$

@@ -57,14 +57,14 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 | Reliable monetary reservation and strict cap where defensible | Externally blocked | Requires binding account-specific pricing and complete charge bounds, including provider behavior and terms. Request limits are not a monetary cap. |
 | Automatic provider-invoice reconciliation and Tavily actual consumption | Externally blocked | Requires approved account access, billing data and attribution/period semantics. Do not equate manual observations with independently verified invoices. |
 | Dedicated credentials, owner financial acceptance and provider settings | Externally blocked | Must be configured and verified in authorized external environment; paid discovery remains disabled. |
-| Financial abuse/failure matrix including every rejected request making zero paid calls | Failed | Selected tests exist; full consolidated matrix and regression verification remain. |
+| Financial abuse/failure matrix including every rejected request making zero paid calls | Failed | `CONTROLLED_BETA_FINANCIAL_FAILURE_MATRIX.md` maps pre-execution rejections and storage failures to zero-call tests and records that a later denial stops subsequent calls. A literal zero-call claim for an execution rejected after a provider call is impossible; the already-attempted call may incur charges. Keep this row open until the acceptance wording is reconciled with failure accounting and the full integrated scenario matrix is verified. |
 
 ## Integrated acceptance and release gates
 
 | Requirement | Status | Evidence or exact remaining work |
 |---|---|---|
 | Authentication, admission, forged/expired sessions, OAuth callback, capacity and owner isolation | Failed | Selected local and disposable Auth tests exist; execute and document full contract matrix, distinguishing hosted validation. |
-| All quota boundaries, concurrency, clarification, rollover/DST, store outage, timeout, shutdown and zero calls on rejection | Failed | Selected PostgreSQL and workflow coverage exists; map every listed scenario to current tests and fill gaps. |
+| All quota boundaries, concurrency, clarification, rollover/DST, store outage, timeout, shutdown and zero calls on rejection | Failed | The disposable PostgreSQL suite now verifies individual and global daily/monthly boundaries; workflow tests cover pre-execution storage outages and timeouts with conservative prior-call accounting. Complete the remaining end-to-end clarification, rollover and failure combinations; distinguish pre-execution rejections from failures after a provider call. |
 | Feedback ownership, fabricated IDs, idempotency, comments, denominators and case/evolution approval | Failed | Selected coverage exists; complete full acceptance mapping and missing cases. |
 | Cross-user isolation, no sensitive logs/secrets, export safety, deletion, workspace switching and legacy migration | Failed | Selected packaged tests exist; complete cross-feature acceptance and inspect public bundle. JSON export exists; CSV formula-safety applies if CSV is introduced. |
 | Public demo, full bilingual interface, evidence quotation, workspace, imports, pending state, reduced motion, responsive/accessibility | Failed | Selected browser checks exist; complete the contract's end-to-end matrix and address failures. |

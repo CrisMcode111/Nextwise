@@ -123,6 +123,86 @@ def test_unauthorized_or_storage_failure_has_no_provider_calls():
     assert not calls
 
 
+@pytest.mark.parametrize('scenario', [
+    'invalid_project','invalid_language','invalid_idempotency','invalid_identity','invalid_digest_key',
+    'identity_outage','reconciliation_outage','admission_outage','waiting','suspended','revoked',
+    'reservation_outage','disabled','shutdown','quota_exhausted','active','existing',
+    'idempotency_conflict','claim_outage','claim_rejected','planning_outage','planning_rejected',
+    'invalid_continuation','continuation_outage','continuation_rejected',
+])
+def test_pre_execution_rejections_make_no_paid_calls(scenario):
+    calls=[];user=str(uuid4());discovery=str(uuid4())
+    class Guarded(Ledger):
+        def reconcile_expired(self):
+            if scenario=='reconciliation_outage': raise ConnectionError('fixture')
+        def admit(self,user):
+            if scenario=='admission_outage': raise ConnectionError('fixture')
+            return scenario if scenario in ('waiting','suspended','revoked') else 'admitted'
+        def reserve(self,*args):
+            if scenario=='reservation_outage': raise ConnectionError('fixture')
+            if scenario in ('disabled','shutdown','quota_exhausted','active','existing','idempotency_conflict'):
+                return (scenario,None,None)
+            return super().reserve(*args)
+        def continue_discovery(self,*args):
+            if scenario=='continuation_outage': raise ConnectionError('fixture')
+            return None
+        def claim(self,*args):
+            if scenario=='claim_outage': raise ConnectionError('fixture')
+            return False if scenario=='claim_rejected' else super().claim(*args)
+        def consume(self,*args):
+            if scenario=='planning_outage': raise ConnectionError('fixture')
+            return False if scenario=='planning_rejected' else super().consume(*args)
+    def identity(_):
+        if scenario=='identity_outage': raise ConnectionError('fixture')
+        return 'not-a-uuid' if scenario=='invalid_identity' else user
+    def provider(*args): calls.append(args); raise AssertionError('provider called')
+    request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
+    if scenario=='invalid_project': request['project']='short'
+    if scenario=='invalid_language': request['language']='other'
+    if scenario=='invalid_idempotency': request['idempotency_key']='not-a-uuid'
+    if scenario in ('invalid_continuation','continuation_outage','continuation_rejected'):
+        request.update(discovery_id=discovery,clarification='' if scenario=='invalid_continuation' else 'Synthetic clarification')
+    with pytest.raises((beta_workflow.Rejected,ConnectionError)):
+        beta_workflow.execute(access_token='fixture',request=request,identity=identity,ledger=Guarded(),
+            model=provider,search=provider,digest_key=b'x' if scenario=='invalid_digest_key' else b'x'*32,engine_version='fixture')
+    assert calls==[]
+
+
+@pytest.mark.parametrize('blocked_stage,expected_calls', [('search',['planning']),('assessment',['planning','search'])])
+@pytest.mark.parametrize('outage',[False,True])
+def test_later_stage_rejection_makes_no_further_paid_calls(blocked_stage,expected_calls,outage):
+    calls=[]
+    class StageGuard(Ledger):
+        def consume(self,*args):
+            if args[-1]==blocked_stage:
+                if outage: raise ConnectionError('fixture')
+                return False
+            return super().consume(*args)
+    def model(prompt,schema,timeout):
+        calls.append('planning' if schema is online.PLAN else 'assessment')
+        return {'understanding':'Synthetic','clarifications':[],'queries':['recent synthetic scheduling research']}
+    def search(query,timeout):
+        calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':QUOTE}]}
+    with pytest.raises((beta_workflow.Rejected,ConnectionError)):
+        beta_workflow.execute(access_token='fixture',
+            request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+            identity=lambda _:str(uuid4()),ledger=StageGuard(),model=model,search=search,
+            digest_key=b'x'*32,engine_version='fixture')
+    assert calls==expected_calls
+
+
+def test_provider_timeout_stops_later_calls_and_marks_failure():
+    calls=[];ledger=Ledger()
+    def model(*args): calls.append('planning');raise TimeoutError('synthetic timeout')
+    def search(*args): calls.append('search');raise AssertionError('unexpected search')
+    with pytest.raises(TimeoutError):
+        beta_workflow.execute(access_token='fixture',
+            request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+            identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
+            digest_key=b'x'*32,engine_version='fixture')
+    assert calls==['planning'] and ledger.state=='failed'
+
+
 def test_ledger_parameterizes_calls_and_requires_verified_tls():
     seen={}
     class Cursor:
