@@ -43,6 +43,16 @@
     if(access)access.hidden=true;if(accessLabel)accessLabel.hidden=true;
     say(t('local','Your workspace is stored in this browser profile and is not encrypted or synchronized across devices.'));
     button(t('signout','Sign out'),signOut);
+    button(t('exportLocal','Download local workspace'),()=>{
+      try{
+        if(!currentUser || key!==OLD+'.user.'+currentUser || layout.hidden)throw Error();
+        const raw=localStorage.getItem(key);if(!raw)throw Error();
+        if(!window.confirm(t('exportConfirm','This file contains your private workspace. Store it securely. Continue?')))return;
+        const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+        const link=document.createElement('a');link.href=url;link.download='whatnext-local-workspace.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }catch(_){const message=document.createElement('p');message.setAttribute('role','status');message.textContent=t('exportError','The local workspace could not be downloaded. Reload to try again.');gate.append(message);}
+    });
     button(t('delete','Delete this local workspace'),()=>{
       if(!window.confirm(t('deleteConfirm','Delete this account’s workspace from this browser?')))return;
       hide();try{localStorage.removeItem(key);signal();location.reload();}

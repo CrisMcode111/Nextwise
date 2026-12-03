@@ -96,6 +96,17 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Résultats de la recherche')")
         browser.evaluate("document.querySelector('#recommendations details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
+        browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click()")
+        local_export=downloads/'whatnext-local-workspace.json'
+        for _ in range(50):
+            if local_export.exists():break
+            time.sleep(.1)
+        exported=json.loads(local_export.read_text(encoding='utf-8'))
+        assert exported['projects'][0]['description']=='A synthetic clinic requires scheduling support.'
+        assert browser.evaluate("localStorage.getItem(window.NEXTWISE_WORKSPACE_KEY) === %s"%json.dumps(json.dumps(exported,ensure_ascii=False,separators=(',',':'))))
+        browser.evaluate("window.savedGetItem=Storage.prototype.getItem; Storage.prototype.getItem=()=>{throw Error('unavailable')}; [...document.querySelectorAll('#account-gate button')].find(x=>x.textContent.startsWith('Télécharger')).click(); Storage.prototype.getItem=window.savedGetItem")
+        assert browser.evaluate("document.querySelector('#account-gate').textContent.includes('Impossible de télécharger')")
+        assert browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Se déconnecter')")
         browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
         assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/admin.html'%server.server_port})
