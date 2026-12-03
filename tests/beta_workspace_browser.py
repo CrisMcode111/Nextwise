@@ -58,6 +58,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         if not pages: raise RuntimeError('Chrome debugging endpoint unavailable')
         browser=Browser(next(p['webSocketDebuggerUrl'] for p in pages if p['type']=='page'))
         browser.call('Page.enable');browser.call('Runtime.enable')
+        downloads=Path(temp)/'downloads';downloads.mkdir()
+        browser.call('Browser.setDownloadBehavior',{'behavior':'allow','downloadPath':str(downloads)})
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/index.html'%server.server_port})
         for _ in range(100):
             if browser.evaluate("document.querySelector('#discover')?.onclick != null"):break
@@ -84,7 +86,10 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
         browser.evaluate("localStorage.setItem('nextwise.language','fr'); location.reload()")
         for _ in range(100):
-            if browser.evaluate("document.documentElement.lang === 'fr' && document.querySelector('#discover')?.onclick != null"):break
+            try:
+                if browser.evaluate("document.documentElement.lang === 'fr' && document.querySelector('#discover')?.onclick != null"):break
+            except RuntimeError:
+                pass  # The execution context can be replaced during reload.
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discover').textContent === 'Découvrir des pistes IA'")
         assert browser.evaluate("document.querySelector('#project-text').value === 'A synthetic clinic requires scheduling support.'")
@@ -125,6 +130,13 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview pre').textContent.includes('admitted')")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent.startsWith('T') && x.textContent.endsWith('le JSON'))")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('T') && x.textContent.endsWith('le JSON')).click()")
+        downloaded=downloads/'whatnext-account-export.json'
+        for _ in range(50):
+            if downloaded.exists():break
+            time.sleep(.1)
+        assert json.loads(downloaded.read_text(encoding='utf-8')) == {
+            'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:
