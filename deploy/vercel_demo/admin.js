@@ -2,6 +2,7 @@
 (() => {
   const status=document.querySelector('#admin-status'), overview=document.querySelector('#admin-overview'), shutdown=document.querySelector('#admin-shutdown');
   const fr=window.NEXTWISE_LANGUAGE==='fr';
+  if(fr)document.title='Administration de la bêta | WhatNext Lens';
   const french={'Beta administration':'Administration de la bêta','Return to application':'Retour à l’application',
     'This overview is available only to the configured owner after sign-in.':'Cet aperçu est réservé au propriétaire configuré après connexion.',
     'Refresh':'Actualiser','Stop new discovery stages':'Arrêter les nouvelles étapes de recherche','Loading overview…':'Chargement de l’aperçu…',
@@ -80,7 +81,8 @@
     'too_expensive':'trop coûteuse','too_complex':'trop complexe','insufficient_evidence':'preuves insuffisantes',
     'insufficient_novelty':'nouveauté insuffisante','valuable':'utile','relevance_concern':'problème de pertinence',
     'cost_concern':'problème de coût','complexity_concern':'problème de complexité',
-    'draft':'brouillon','approved':'approuvé','yes':'oui','no':'non'});
+    'draft':'brouillon','approved':'approuvé','yes':'oui','no':'non','low_feasibility':'faible faisabilité',
+    'A user rated discovery feasibility 1 or 2 out of 5. Review is required; this is not a confirmed defect.':'Un utilisateur a évalué la faisabilité de la recherche à 1 ou 2 sur 5. Un examen est nécessaire ; ce n’est pas un défaut confirmé.'});
   for(const [code,label] of Object.entries({insufficient_evidence:'preuves insuffisantes',relevance_concern:'problème de pertinence',
     already_implemented:'déjà mise en œuvre',cost_concern:'problème de coût',complexity_concern:'problème de complexité',
     insufficient_novelty:'nouveauté insuffisante'})){

@@ -2,14 +2,14 @@
 (() => {
   const select=document.getElementById('legal-language'), status=document.getElementById('legal-status');
   const heading=document.getElementById('legal-heading'), target=document.getElementById('legal-content');
-  const labels={en:{heading:'Legal information',unavailable:'Approved legal information is not available yet.',titles:['Privacy policy','Terms of use','Beta notice']},
-    fr:{heading:'Informations légales',unavailable:'Les informations légales approuvées ne sont pas encore disponibles.',titles:['Politique de confidentialité','Conditions d’utilisation','Informations relatives à la bêta']}};
+  const labels={en:{language:'Language',heading:'Legal information',unavailable:'Approved legal information is not available yet.',titles:['Privacy policy','Terms of use','Beta notice']},
+    fr:{language:'Langue',heading:'Informations légales',unavailable:'Les informations légales approuvées ne sont pas encore disponibles.',titles:['Politique de confidentialité','Conditions d’utilisation','Informations relatives à la bêta']}};
   let content=null;
   let saved=null;try{saved=localStorage.getItem('nextwise.language');}catch(_){}
-  select.value=saved==='fr'||(!saved&&(navigator.language||'').toLowerCase().startsWith('fr'))?'fr':'en';
+  select.value=['en','fr'].includes(saved)?saved:((navigator.language||'').toLowerCase().startsWith('fr')?'fr':'en');
   function render(){
     const language=select.value==='fr'?'fr':'en', text=labels[language];
-    document.documentElement.lang=language;heading.textContent=text.heading;target.replaceChildren();
+    document.documentElement.lang=language;document.title=text.heading+' | WhatNext Lens';document.querySelector('label[for="legal-language"]').textContent=text.language;heading.textContent=text.heading;target.replaceChildren();
     status.textContent=content?'':text.unavailable;
     if(!content)return;
     ['privacy','terms','beta'].forEach((key,i)=>{

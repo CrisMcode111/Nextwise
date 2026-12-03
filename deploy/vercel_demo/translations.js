@@ -79,6 +79,7 @@
     'Remembered: ':'Mémorisées : ',' · Exploring: ':' · En cours d’exploration : ',
     'Dismissed opportunities (':'Pistes écartées (',
     'Earlier unassigned history (':'Historique antérieur non attribué (',
+    'seen':'vue','remember':'mémorisée','explore':'en cours d’exploration','dismiss':'écartée',
     'This browser workspace holds up to ':'Cet espace de navigateur peut contenir au maximum ',
     ' projects.':' projets.',
     ' Reference: ':' Référence : ',
@@ -149,9 +150,11 @@
   };
   window.WhatNextI18n={t:key=>resources[language][key]||resources.en[key]||key,
     ui:text=>language==='fr'?(workspaceFr[text]||text):text};
+  const legalLink=document.querySelector('footer a[href="/legal"]');if(legalLink)legalLink.textContent=language==='fr'?'Informations légales':'Legal information';
   // Only fixed interface nodes are translated. Never inspect project content,
   // model responses or source quotations for text to replace.
   if(language==='fr'){
+    if(document.querySelector('#signature-heading'))document.title='WhatNext Lens par OriaLabs | Intelligence pour l’innovation';
     const fixed=[
       ['.topbar > span','Voir plus loin. Décider mieux.'],
       ['.signature-copy .eyebrow','L’INTELLIGENCE EN MOUVEMENT'],
@@ -170,6 +173,7 @@
     ];
     for(const [selector,value] of fixed){const node=document.querySelector(selector);if(node)node.textContent=value;}
     const select=document.querySelector('#project-select');if(select)select.setAttribute('aria-label','Projet de l’espace de travail');
+    const artwork=document.querySelector('#intelligence-field');if(artwork){artwork.setAttribute('aria-label','Le champ d’intelligence : un cœur lumineux entouré d’une sculpture évolutive de filaments dorés. Illustration d’ambiance, sans lien avec une activité IA en cours.');artwork.textContent='Un cœur lumineux entouré d’un champ organique de filaments dorés.';}
     const disclosure=document.querySelectorAll('.project-panel > p.meta')[1];
     if(disclosure)disclosure.textContent='Les fichiers sont lus dans votre navigateur. Le texte du projet et un bref historique des recommandations et décisions sont envoyés au fournisseur IA configuré pendant la recherche. Les requêtes de recherche sont envoyées au fournisseur de recherche. Votre espace est stocké uniquement dans ce navigateur ; il n’est pas synchronisé entre appareils ou adresses de déploiement.';
   }

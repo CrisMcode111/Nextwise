@@ -1,6 +1,7 @@
 """Offline Chrome verification of packaged account gate and pending artwork."""
 import base64
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -20,20 +21,34 @@ USER='11111111-1111-4111-8111-111111111111'
 release=threading.Event()
 with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_errors=True) as temp:
     bundle=Path(temp)/'bundle';build(bundle)
+    fixed_workspace_messages=sorted(set(re.findall(r"tr\('([^']*)'\)",(bundle/'public/demo.js').read_text(encoding='utf-8'))))
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
         discovery_languages=[]
         repository_failure=False
+        legal_available=False
+        admitted=True
         def log_message(self,*args): pass
+        def do_GET(self):
+            if self.path=='/api/legal':
+                content={language:{key:language+' '+key+' <b>literal</b>' for key in ('privacy','terms','beta')} for language in ('en','fr')}
+                raw=json.dumps({'available':self.legal_available,'content':content if self.legal_available else None}).encode()
+                self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw);return
+            if self.path=='/legal':self.path='/legal.html'
+            super().do_GET()
         def do_POST(self):
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
             code=200
-            if self.path=='/api/admission': value={'user_id':USER,'status':'admitted'}
+            if self.path=='/api/admission':
+                if self.admitted:value={'user_id':USER,'status':'admitted'}
+                else:code=401;value={'message':'Authentication is unavailable.'}
+            elif self.path=='/api/feedback': value={'accepted':True}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/cases-page': value={'cases':[{'id':USER,'investigator':'evidence','trigger':'missing_source_date','observation':'A returned recommendation had no usable search-provider publication date. This is a review signal, not proof of a defect or of the development date.','engine_version':'v1','feedback_count':0,'status':'open','version':1,'human_validated':False},
-                {'id':USER,'investigator':'relevance','trigger':'cost_concern','observation':'A user submitted the structured signal cost_concern. Review is required; this is not a confirmed defect.','engine_version':'v1','feedback_count':1,'status':'under_review','version':1,'human_validated':False}]}
+                {'id':USER,'investigator':'relevance','trigger':'cost_concern','observation':'A user submitted the structured signal cost_concern. Review is required; this is not a confirmed defect.','engine_version':'v1','feedback_count':1,'status':'under_review','version':1,'human_validated':False},
+                {'id':USER,'investigator':'relevance','trigger':'low_feasibility','observation':'A user rated discovery feasibility 1 or 2 out of 5. Review is required; this is not a confirmed defect.','engine_version':'v1','feedback_count':1,'status':'open','version':1,'human_validated':False}]}
             elif self.path=='/api/admin/case-observations': value={'observations':[{'id':USER,'discovery_id':USER,'recommendation_id':None,'event_type':'reason','evaluation':'insufficient_evidence','engine_version':'v1','created_at':'2026-01-01T00:00:00Z'}],'next':None}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
@@ -59,9 +74,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 elif 'SYNTHETIC_GUARD' in json.loads(body)['project']:
                     code=422;value={'reason':'search_query_blocked','message':'synthetic server message'}
                 else:
-                    release.wait(5);value={'understanding':'Synthetic project','clarifications':[],'recommendations':[
+                    release.wait(5);value={'discovery_id':USER,'understanding':'Synthetic project','clarifications':[],'recommendations':[
                                        {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
-                                        'source_quote':'Publication date: not verified.'}],
+                                        'source_quote':'Publication date: not verified.','recommendation_id':USER}],
                                        'completed_at':'2026-11-30T12:48:00Z'}
             else: value={'authenticated':False}
             raw=json.dumps(value).encode();self.send_response(code);self.send_header('Content-Type','application/json')
@@ -113,6 +128,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
         assert Handler.discovery_languages == ['en']
+        assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Share optional feedback') && document.querySelector('#recommendations').textContent.includes('Rate this discovery (optional)')")
         browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:
@@ -121,11 +137,20 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 pass  # The execution context can be replaced during reload.
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discover').textContent === 'Découvrir des pistes IA'")
+        untranslated=browser.evaluate("%s.filter(x=>window.WhatNextI18n.ui(x)===x)"%json.dumps(fixed_workspace_messages,ensure_ascii=False))
+        assert set(untranslated) <= {'Source','Active'}, untranslated
+        assert browser.evaluate("document.querySelector('#intelligence-field').getAttribute('aria-label').startsWith('Le champ d’intelligence') && document.querySelector('footer a').textContent === 'Informations légales'")
         assert Handler.discovery_languages == ['en']
         assert browser.evaluate("document.querySelector('#project-text').value === 'A synthetic clinic requires scheduling support.'")
         assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Résultats de la recherche')")
+        assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Donner un avis facultatif') && document.querySelector('#recommendations').textContent.includes('Évaluer cette recherche (facultatif)')")
         browser.evaluate("document.querySelector('#recommendations details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
+        browser.evaluate("[...document.querySelectorAll('#recommendations select')].find(x=>[...x.options].some(o=>o.value==='insufficient_evidence')).value='insufficient_evidence'; [...document.querySelectorAll('#recommendations button')].find(x=>x.textContent==='Envoyer l’avis').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#recommendations').textContent.includes('Merci. Votre avis a été enregistré.')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Merci. Votre avis a été enregistré.')")
         browser.evaluate("document.querySelector('#discover').click()")
         for _ in range(60):
             if len(Handler.discovery_languages)>=2 and browser.evaluate("document.querySelector('#discovery-activity').hidden"):break
@@ -179,6 +204,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'")
+        assert browser.evaluate("['Contrôles et capacité','Accès et utilisation','Données de coût enregistrées','Relevés de facturation des fournisseurs','Avis facultatifs','Examen des dossiers','Dossiers d’évolution','Export des données du compte','Suppression des données applicatives du compte','Conservation des avis','Historique administratif'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
         browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
         for _ in range(50):
@@ -201,6 +227,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Ce signal appelle un examen') && document.querySelector('#admin-overview').textContent.includes('date de publication de la source absente')")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('signal structuré « problème de coût »') && document.querySelector('#admin-overview').textContent.includes('ce n’est pas un défaut confirmé')")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('faible faisabilité') && document.querySelector('#admin-overview').textContent.includes('évalué la faisabilité de la recherche à 1 ou 2 sur 5')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les observations liées').click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement')"):break
@@ -245,10 +272,67 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('T') && x.textContent.endsWith('le JSON')).click()")
         downloaded=downloads/'whatnext-account-export.json'
         for _ in range(50):
-            if downloaded.exists():break
+            try:
+                downloaded_content=json.loads(downloaded.read_text(encoding='utf-8'));break
+            except (OSError,ValueError):pass
             time.sleep(.1)
-        assert json.loads(downloaded.read_text(encoding='utf-8')) == {
+        else: raise AssertionError('Account export download did not complete')
+        assert downloaded_content == {
             'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
+        browser.evaluate("document.querySelector('#language-select').value='en'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
+        for _ in range(100):
+            try:
+                if browser.evaluate("document.documentElement.lang === 'en' && document.querySelector('#admin-status')?.textContent === 'Overview updated.'"):break
+            except RuntimeError:pass
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Beta administration' && document.querySelector('#admin-return').textContent === 'Return to application'")
+        assert browser.evaluate("['Controls and capacity','Access and usage','Recorded cost data','Provider billing observations','Optional feedback','Investigation review','Evolution records','Account data export','Account application data erasure','Feedback retention','Administrative audit'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
+        browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Load cases').click()")
+        for _ in range(50):
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('structured signal cost_concern')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('structured signal cost_concern') && document.querySelector('#admin-overview').textContent.includes('not a confirmed defect')")
+        browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/'%server.server_port})
+        for _ in range(100):
+            if browser.evaluate("document.querySelector('#discover')?.onclick && document.documentElement.lang==='en'"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('footer a').textContent === 'Legal information'")
+        assert browser.evaluate("%s.every(x=>window.WhatNextI18n.ui(x)===x)"%json.dumps(fixed_workspace_messages,ensure_ascii=False))
+        assert browser.evaluate("document.querySelector('#discover').textContent==='Discover AI opportunities' && document.querySelector('#project-text').value.includes('SYNTHETIC_GUARD') && document.querySelector('#recommendations').textContent.includes('Share optional feedback')")
+        browser.evaluate("document.querySelector('#recommendations details.lens-details').open=true")
+        assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")
+        browser.evaluate("document.querySelector('footer a').click()")
+        for _ in range(100):
+            if browser.evaluate("document.querySelector('#legal-status')?.textContent.includes('not available')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.documentElement.lang==='en' && document.querySelector('#legal-heading').textContent==='Legal information' && document.querySelector('label[for=legal-language]').textContent==='Language'")
+        browser.evaluate("document.querySelector('#legal-language').value='fr'; document.querySelector('#legal-language').dispatchEvent(new Event('change'))")
+        assert browser.evaluate("document.documentElement.lang==='fr' && document.querySelector('#legal-heading').textContent==='Informations légales' && document.querySelector('label[for=legal-language]').textContent==='Langue' && document.querySelector('#legal-status').textContent.includes('pas encore disponibles')")
+        Handler.legal_available=True
+        browser.call('Page.reload',{'ignoreCache':True})
+        for _ in range(100):
+            if browser.evaluate("document.querySelector('#legal-content')?.textContent.includes('fr privacy')"):break
+            time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#legal-content').textContent.includes('Politique de confidentialité') && document.querySelector('#legal-content').textContent.includes('fr privacy <b>literal</b>') && !document.querySelector('#legal-content b')")
+        browser.evaluate("document.querySelector('#legal-language').value='en'; document.querySelector('#legal-language').dispatchEvent(new Event('change'))")
+        assert browser.evaluate("document.querySelector('#legal-content').textContent.includes('Privacy policy') && document.querySelector('#legal-content').textContent.includes('en privacy <b>literal</b>') && !document.querySelector('#legal-content b')")
+        Handler.admitted=False
+        before_demo=len(Handler.discovery_languages)
+        browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/'%server.server_port})
+        for _ in range(100):
+            if browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Explore demo')"):break
+            time.sleep(.1)
+        browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent==='Explore demo').click()")
+        assert browser.evaluate("document.querySelector('#account-gate').textContent.includes('Synthetic demonstration') && document.querySelector('#account-gate').textContent.includes('no source evidence')")
+        browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
+        for _ in range(100):
+            try:
+                if browser.evaluate("document.documentElement.lang==='fr' && [...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Explorer la démo')"):break
+            except RuntimeError:pass
+            time.sleep(.1)
+        browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent==='Explorer la démo').click()")
+        assert browser.evaluate("document.querySelector('#account-gate').textContent.includes('Démonstration fictive') && document.querySelector('#account-gate').textContent.includes('aucune source') && document.title.includes('Intelligence pour')")
+        assert len(Handler.discovery_languages)==before_demo
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
         print('SCREENSHOT',shot)
     finally:
