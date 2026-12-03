@@ -23,7 +23,10 @@ class Ledger:
         self.key=key; self.state='reserved'; return ('reserved',self.id,self.attempt)
     def claim(self,*args): self.state='running'; return True
     def consume(self,*args): self.stages.append(args[-1]); return True
-    def complete(self,user,discovery,attempt,lease,novelty,source_dates,quote_failures): self.state='completed'; self.source_dates=source_dates; self.quote_failures=quote_failures; return [uuid4() for _ in novelty]
+    def complete(self,user,discovery,attempt,lease,novelty,source_dates,quote_failures,metadata_conflicts,repeated_references):
+        self.state='completed'; self.source_dates=source_dates; self.quote_failures=quote_failures
+        self.metadata_conflicts=metadata_conflicts; self.repeated_references=repeated_references
+        return [uuid4() for _ in novelty]
     def finish(self,user,discovery,attempt,lease,outcome): self.state=outcome; return True
 
 
@@ -54,6 +57,58 @@ def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate()
     assert result['recommendations'][0]['source_quote']==QUOTE and result['recommendations'][0]['recommendation_id']
     with pytest.raises(beta_workflow.Rejected, match='existing'): beta_workflow.execute(**args)
     assert calls==['model','search','model']
+
+
+@pytest.mark.parametrize('count', [0, 1, 2])
+def test_fewer_than_three_supported_recommendations_do_not_create_count_signal(count):
+    ledger=Ledger()
+    def model(prompt, schema, timeout):
+        if schema is online.PLAN:
+            assert 'Do not assume missing capabilities are gaps' in prompt
+            return {'understanding':'Synthetic scheduling','clarifications':[],
+                    'queries':['recent synthetic scheduling research']}
+        item={key:'Unknown' for key in online.ITEM['properties']}
+        item.update(innovation='Synthetic scheduling',project_area='Scheduling',
+                    classification='concrete_ai_development',novelty_status='novelty_unverified',
+                    source_quote=QUOTE)
+        return {'recommendations':[{**item,'source_id':str(i+1)} for i in range(count)]}
+    def search(query, timeout):
+        return {'results':[{'url':f'https://example.com/evidence/{i}', 'content':QUOTE,
+                            'published_date':'2025-01-01'} for i in range(2)]}
+    result=beta_workflow.execute(access_token='fixture',
+        request={'project':'A synthetic clinic needs appointment scheduling support.', 'idempotency_key':str(uuid4())},
+        identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
+        digest_key=b'x'*32,engine_version='fixture')
+    assert len(result['recommendations'])==count
+    assert ledger.state=='completed' and ledger.quote_failures==0
+    assert ledger.source_dates==[True]*count
+    assert 'missing' not in result.get('notice','').lower()
+
+
+@pytest.mark.parametrize('conflicting,repeated', [(False,False),(True,False),(False,True),(True,True)])
+def test_execution_signals_compare_only_observable_metadata_and_references(conflicting,repeated):
+    ledger=Ledger(); search_count=0
+    def model(prompt,schema,timeout):
+        if schema is online.PLAN:
+            return {'understanding':'Synthetic','clarifications':[],
+                    'queries':['recent synthetic scheduling research','synthetic scheduling release research']}
+        item={key:'Unknown' for key in online.ITEM['properties']}
+        item.update(innovation='Synthetic scheduling',project_area='Scheduling',classification='concrete_ai_development',
+                    novelty_status='novelty_unverified',source_id='1',source_quote=QUOTE)
+        return {'recommendations':[item,item] if repeated else [item]}
+    def search(query,timeout):
+        nonlocal search_count
+        search_count+=1
+        return {'results':[{'url':'https://example.com/evidence','content':QUOTE,
+                            'published_date':'2025-02-01' if conflicting and search_count==2 else '2025-01-01'}]}
+    result=beta_workflow.execute(access_token='fixture',
+        request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+        identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
+        digest_key=b'x'*32,engine_version='fixture')
+    assert len(result['recommendations'])==1
+    assert ledger.metadata_conflicts==int(conflicting)
+    assert ledger.repeated_references==int(repeated)
+    assert ledger.quote_failures==0
 
 
 def test_unauthorized_or_storage_failure_has_no_provider_calls():

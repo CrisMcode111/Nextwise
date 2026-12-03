@@ -223,7 +223,7 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
         remaining()
         return {'understanding':plan['understanding'],'clarifications':questions,'recommendations':[]}
     validate_public_queries(queries)
-    buckets=[]; seen=set()
+    buckets=[]; seen={}
     for query in dict.fromkeys(queries):
         result=search(query,min(TAVILY_TIMEOUT,remaining()))
         remaining()
@@ -232,10 +232,18 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
         bucket=[]; buckets.append(bucket)
         for entry in result.get('results',[])[:5]:
             url=entry.get('url'); content=entry.get('content')
-            if not safe_url(url) or url in seen or not isinstance(content,str) or len(content.strip())<30: continue
-            seen.add(url); bucket.append({'url':url,
+            if not safe_url(url) or not isinstance(content,str) or len(content.strip())<30: continue
+            published=parse_date(entry.get('published_date'))
+            if url in seen:
+                # Compare only usable provider dates for the same exact URL in this
+                # execution. Neither the URL nor the date is persisted for review.
+                if published and seen[url] and published != seen[url] and signal is not None:
+                    signal('inconsistent_source_metadata')
+                if published and not seen[url]: seen[url]=published
+                continue
+            seen[url]=published; bucket.append({'url':url,
                 'title':str(entry.get('title',''))[:200], 'content':content[:900],
-                'publication_date':parse_date(entry.get('published_date'))})
+                'publication_date':published})
     if not any(buckets):
         remaining()
         return {'understanding':plan['understanding'],'clarifications':[], 'recommendations':[], 'notice':'No usable source evidence was returned.'}
@@ -284,7 +292,6 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
         if len(quote)<20 or quote not in source['content']:
             if signal is not None: signal('quotation_validation_failure')
             continue
-        if source['url'] in used: continue
         if item['novelty_status']=='recent_development':
             dates=re.findall(r'\b\d{4}-\d{2}-\d{2}\b',quote)
             def recent(value):
@@ -293,6 +300,9 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
             if not any(recent(d) for d in dates) or not re.search(r'\b(?:releas\w*|launch\w*|introduc\w*|announc\w*|debut\w*)\b',quote,re.I): continue
         # A previously decided source requires fresh evidence, not a renamed recommendation.
         if any(h['decision']=='dismiss' and h['source_url']==source['url'] for h in history): continue
+        if source['url'] in used:
+            if signal is not None: signal('repeated_recommendation_reference')
+            continue
         used.add(source['url'])
         accepted.append({**item,'source_url':source['url'],'source_title':source['title'],
                          'publication_date':source['publication_date'],

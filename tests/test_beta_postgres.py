@@ -164,6 +164,43 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertEqual(self.sql("select cardinality(whatnext_private.complete_with_refs('%s','%s','%s','%s',array['novelty_unverified']))" % (user,discovery,attempt,lease)).stdout.strip(), '1')
         self.assertEqual(self.sql("select count(*) from whatnext_private.recommendation_refs where discovery_id='%s'" % discovery).stdout.strip(), '1')
 
+    def test_execution_signal_concurrent_deduplication(self):
+        users=[str(uuid.uuid4()) for _ in range(2)]
+        self.sql("insert into auth.users(id) values " + ','.join("('%s')" % u for u in users))
+        self.sql('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=100, global_daily=100, global_monthly=1000')
+        executions=[]
+        for user in users:
+            self.assertEqual(self.sql("select whatnext_private.admit('%s')" % user).stdout.strip(),'admitted')
+            discovery,attempt=self.sql("select discovery_id,attempt_id from whatnext_private.reserve('%s','%s',decode(repeat('aa',32),'hex'),'signal-concurrent','en')" % (user,uuid.uuid4())).stdout.strip().split('|')
+            lease=str(uuid.uuid4())
+            self.assertEqual(self.sql("select whatnext_private.claim_attempt('%s','%s','%s','%s')" % (user,discovery,attempt,lease)).stdout.strip(),'t')
+            for stage in ('planning','search','assessment'):
+                self.assertEqual(self.sql("select whatnext_private.consume_stage('%s','%s','%s','%s','%s')" % (user,discovery,attempt,lease,stage)).stdout.strip(),'t')
+            executions.append((user,discovery,attempt,lease))
+        def finish(args):
+            return self.sql("select cardinality(whatnext_private.complete_with_investigation_signals('%s','%s','%s','%s',array['novelty_unverified'],array[false],1,1,1))" % args).stdout.strip()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(finish,executions)),['1','1'])
+        for trigger,table in [('quotation_validation_failure','case_quotation_refs'),('inconsistent_source_metadata','case_execution_signal_refs'),('repeated_recommendation_reference','case_execution_signal_refs')]:
+            rows=self.sql("select count(distinct c.id),count(r.discovery_id) from whatnext_private.investigation_cases c join whatnext_private.%s r on r.case_id=c.id where c.engine_version='signal-concurrent' and c.trigger_code='%s'" % (table,trigger)).stdout.strip()
+            self.assertEqual(rows,'1|2')
+        rows=self.sql("select count(distinct c.id),count(r.recommendation_id) from whatnext_private.investigation_cases c join whatnext_private.case_source_refs r on r.case_id=c.id where c.engine_version='signal-concurrent' and c.trigger_code='missing_source_date'").stdout.strip()
+        self.assertEqual(rows,'1|2')
+
+    def test_short_result_counts_create_no_investigation(self):
+        self.sql('update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=100, global_daily=100, global_monthly=1000')
+        for count in (0,1,2):
+            user,key,lease=(str(uuid.uuid4()) for _ in range(3))
+            self.sql("insert into auth.users(id) values ('%s')" % user)
+            self.assertEqual(self.sql("select whatnext_private.admit('%s')" % user).stdout.strip(),'admitted')
+            discovery,attempt=self.sql("select discovery_id,attempt_id from whatnext_private.reserve('%s','%s',decode(repeat('aa',32),'hex'),'short-results','en')" % (user,key)).stdout.strip().split('|')
+            self.assertEqual(self.sql("select whatnext_private.claim_attempt('%s','%s','%s','%s')" % (user,discovery,attempt,lease)).stdout.strip(),'t')
+            for stage in ('planning','search','assessment'):
+                self.assertEqual(self.sql("select whatnext_private.consume_stage('%s','%s','%s','%s','%s')" % (user,discovery,attempt,lease,stage)).stdout.strip(),'t')
+            query="select cardinality(whatnext_private.complete_with_investigation_signals('%s','%s','%s','%s',array_fill('novelty_unverified'::text,array[%d]),array_fill(true,array[%d]),0,0,0))" % (user,discovery,attempt,lease,count,count)
+            self.assertEqual(self.sql(query).stdout.strip(),str(count))
+        self.assertEqual(self.sql("select count(*) from whatnext_private.investigation_cases where engine_version='short-results'").stdout.strip(),'0')
+
     def test_timezone_and_expired_lease(self):
         self.sql("""
         do $$
@@ -342,7 +379,9 @@ class BetaPostgresTests(unittest.TestCase):
                 def literal(value):
                     if value is None: return 'null'
                     if isinstance(value,bytes): return "decode('%s','hex')" % value.hex()
-                    if isinstance(value,list): return 'array['+','.join(literal(x) for x in value)+']::text[]'
+                    if isinstance(value,list):
+                        cast='boolean[]' if value and all(isinstance(x,bool) for x in value) else 'text[]'
+                        return 'array['+','.join(literal(x) for x in value)+']::'+cast
                     value=str(value)
                     if not re.fullmatch(r'[a-zA-Z0-9_-]+',value): raise AssertionError('unsafe fixture')
                     return "'%s'" % value

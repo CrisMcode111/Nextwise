@@ -79,7 +79,14 @@ class Ledger:
         return self._call('select whatnext_private.admin_decide_evolution(%s,%s,%s,%s)',
                           (actor,values['id'],values['version'],values['decision']))[0]
 
+    def admin_set_evolution_related(self, actor, values):
+        return self._call('select whatnext_private.admin_set_evolution_related(%s,%s,%s,%s::uuid[])',
+                          (actor,values['id'],values['version'],values['case_ids']))[0]
+
     def admin_account_export(self, values):
+        if values['kind']=='signals':
+            return self._call('select whatnext_private.admin_account_signal_export(%s,%s,%s)',
+                              (values['user_id'],values['after_time'],values['after_user']))[0]
         function='admin_account_metadata_export' if values['kind'] in ('recommendations','attempts') else 'admin_account_export'
         return self._call('select whatnext_private.'+function+'(%s,%s,%s,%s)',
                           (values['user_id'],values['kind'],values['after_time'],values['after_user']))[0]
@@ -127,8 +134,9 @@ class Ledger:
     def finish(self, user, discovery, attempt, lease, outcome):
         return self._call('select whatnext_private.finish_attempt(%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,outcome))[0]
 
-    def complete(self, user, discovery, attempt, lease, novelty, source_dates, quote_failures):
-        return self._call('select whatnext_private.complete_with_evidence_signals(%s,%s,%s,%s,%s,%s,%s)', (user,discovery,attempt,lease,novelty,source_dates,quote_failures))[0]
+    def complete(self, user, discovery, attempt, lease, novelty, source_dates, quote_failures, metadata_conflicts, repeated_references):
+        return self._call('select whatnext_private.complete_with_investigation_signals(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (user,discovery,attempt,lease,novelty,source_dates,quote_failures,metadata_conflicts,repeated_references))[0]
 
     def feedback(self, user, discovery, recommendation, kind, value, comment, key):
         return self._call('select whatnext_private.record_feedback(%s,%s,%s,%s,%s,%s,%s)',

@@ -79,10 +79,10 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
     def checked_search(query, timeout):
         if not ledger.consume(user, discovery, attempt, lease, 'search'): raise Rejected('execution_unavailable')
         return search(query, timeout)
-    quote_failures = 0
+    signals = {'quotation_validation_failure':0, 'inconsistent_source_metadata':0,
+               'repeated_recommendation_reference':0}
     def observe_signal(kind):
-        nonlocal quote_failures
-        if kind == 'quotation_validation_failure': quote_failures += 1
+        if kind in signals: signals[kind] += 1
     try:
         result = online.discover(project, model=checked_model, search=checked_search, history=history,
                                  language=language, clarification=clarification, signal=observe_signal)
@@ -93,7 +93,9 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
             if not ledger.finish(user, discovery, attempt, lease, 'clarification'): raise Rejected('execution_unavailable')
         else:
             refs = ledger.complete(user, discovery, attempt, lease, [r['novelty_status'] for r in result['recommendations']],
-                                   [r['publication_date'] is not None for r in result['recommendations']], quote_failures)
+                                   [r['publication_date'] is not None for r in result['recommendations']],
+                                   signals['quotation_validation_failure'], signals['inconsistent_source_metadata'],
+                                   signals['repeated_recommendation_reference'])
             if refs is None or len(refs) != len(result['recommendations']): raise Rejected('execution_unavailable')
             for recommendation, ref in zip(result['recommendations'], refs): recommendation['recommendation_id'] = str(ref)
         result['discovery_id'] = str(discovery)
