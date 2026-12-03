@@ -64,6 +64,8 @@ class PackagedHTTPTests(unittest.TestCase):
             if schema is api.online.PLAN:
                 queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
                 value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
+                if 'SYNTHETIC_CLARIFICATION' in body['input'] and 'User clarification, if supplied: null' in body['input']:
+                    value={'understanding':'Synthetic project','clarifications':['Which scheduling constraint matters?'],'queries':[]}
             else:
                 item={name:'Unknown' for name in api.online.ITEM['properties']}
                 item.update(innovation='Synthetic service RECOMMENDATION_CANARY_2840',project_area='Scheduling',classification='concrete_ai_development',
@@ -528,6 +530,33 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,guarded['idempotency_key'])).fetchone(),('failed',1,0,'uncertain'))
+            clarification={'project':'SYNTHETIC_CLARIFICATION clinic planning project.','idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,question=post('discover',clarification,'fixture-other')
+            self.assertEqual(code,200);self.assertEqual(len(question['clarifications']),1)
+            self.assertEqual(calls[before:],['model'])
+            continuation={**clarification,'discovery_id':question['discovery_id'],'clarification':'Synthetic staffing constraint'}
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                original_period=conn.execute('select quota_day,quota_month from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone()
+            self.assertEqual(post('discover',{**continuation,'project':clarification['project']+' changed'},'fixture-other')[0],409)
+            self.assertEqual(post('discover',continuation,'fixture-user')[0],409)
+            self.assertEqual(calls[before:],['model'])
+            code,completed=post('discover',continuation,'fixture-other')
+            self.assertEqual(code,200);self.assertEqual(completed['discovery_id'],question['discovery_id'])
+            self.assertEqual(calls[before:],['model','model','search','model'])
+            self.assertEqual(post('discover',continuation,'fixture-other')[0],409)
+            self.assertEqual(calls[before:],['model','model','search','model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,quota_day,quota_month from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone(),('completed',2,1,1,*original_period))
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discovery_attempts where discovery_id=%s',(question['discovery_id'],)).fetchone()[0],2)
+            expired={**clarification,'idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,question=post('discover',expired,'fixture-other')
+            self.assertEqual(code,200);self.assertEqual(calls[before:],['model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.discoveries set clarification_expires_at=clock_timestamp()-interval '1 second' where id=%s",(question['discovery_id'],))
+            self.assertEqual(post('discover',{**expired,'discovery_id':question['discovery_id'],'clarification':'Synthetic constraint'},'fixture-other')[0],409)
+            self.assertEqual(calls[before:],['model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select state,planning_calls,usage_status from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone(),('interrupted',1,'uncertain'))
             self.assertEqual(post('admin_shutdown',None,'fixture-other')[0],403)
             self.assertEqual(post('admin_shutdown',None,origin='https://attacker.example')[0],403)
             with self.assertRaises(psycopg.IntegrityError):
