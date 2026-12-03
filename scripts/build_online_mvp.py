@@ -7,7 +7,8 @@ import build_vercel_demo as base
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
                           'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py',
-                          'public/bootstrap.js','public/translations.js','public/admin.html','public/admin.js','requirements.txt'}
+                          'public/bootstrap.js','public/translations.js','public/admin.html','public/admin.js',
+                          'public/legal.html','public/legal.js','requirements.txt'}
 
 
 def build(output=ROOT/'.nextwise-online-mvp'):
@@ -24,6 +25,8 @@ def build(output=ROOT/'.nextwise-online-mvp'):
     config=json.loads(files['vercel.json'])
     config['functions']['api/index.py']['maxDuration']=150
     config['rewrites']=[{'source':'/','destination':'/index.html'},
+                        {'source':'/legal','destination':'/legal.html'},
+                        {'source':'/api/legal','destination':'/api/index?route=legal'},
                         {'source':'/api/discover','destination':'/api/index?route=discover'},
                         {'source':'/api/feedback','destination':'/api/index?route=feedback'},
                         {'source':'/api/admission','destination':'/api/index?route=admission'},
@@ -71,6 +74,8 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         'public/translations.js':(ROOT/'deploy/vercel_demo/translations.js').read_bytes(),
         'public/admin.html':(ROOT/'deploy/vercel_demo/admin.html').read_bytes(),
         'public/admin.js':(ROOT/'deploy/vercel_demo/admin.js').read_bytes(),
+        'public/legal.html':(ROOT/'deploy/vercel_demo/legal.html').read_bytes(),
+        'public/legal.js':(ROOT/'deploy/vercel_demo/legal.js').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),
         'public/demo.js':(ROOT/'deploy/vercel_demo/online.js').read_bytes()})
     assert set(files)==EXPECTED

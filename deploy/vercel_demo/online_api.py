@@ -22,6 +22,21 @@ import beta_identity
 import beta_workflow
 
 
+def approved_legal_content():
+    """Publish only a complete owner-approved bilingual configuration."""
+    if os.environ.get('NEXTWISE_BETA_LEGAL_APPROVED')!='1': return None
+    raw=os.environ.get('NEXTWISE_BETA_LEGAL_CONTENT','')
+    if not raw or len(raw)>100000: return None
+    try: content=json.loads(raw)
+    except (ValueError,TypeError): return None
+    if not isinstance(content,dict) or set(content)!={'en','fr'}: return None
+    for language in ('en','fr'):
+        sections=content[language]
+        if not isinstance(sections,dict) or set(sections)!={'privacy','terms','beta'}: return None
+        if any(not isinstance(value,str) or not value.strip() or len(value)>16000 for value in sections.values()): return None
+    return content
+
+
 class handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def respond(self,status,value,extra_headers=()):
@@ -33,6 +48,9 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(raw)
     def do_GET(self):
         query=parse_qs(urlsplit(self.path).query)
+        if query.get('route')==['legal']:
+            content=approved_legal_content()
+            self.respond(200,{'available':bool(content),'content':content}); return
         if query.get('route')==['auth_callback']:
             self.auth_route('auth_callback',query); return
         self.respond(200,{'mode':'online','configured':self.is_isolated_dev() and all(os.environ.get(k) for k in
@@ -255,7 +273,7 @@ class handler(BaseHTTPRequestHandler):
                     self.respond(409,{'message':'Settings changed. Refresh and retry.'}); return
                 self.respond(200,{'updated':True}); return
             if route=='admin_registration':
-                legal_approved=os.environ.get('NEXTWISE_BETA_LEGAL_APPROVED')=='1'
+                legal_approved=approved_legal_content() is not None
                 if values['enabled'] and not legal_approved:
                     self.respond(403,{'message':'Legal approval is required.'}); return
                 if not ledger.admin_set_registration(str(user),values['version'],values['enabled'],legal_approved):

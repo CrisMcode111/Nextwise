@@ -253,7 +253,10 @@ class PackagedHTTPTests(unittest.TestCase):
             opening={'version':version+1,'enabled':True}
             with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'0'}):
                 self.assertEqual(post('admin_registration',opening)[0],403)
-            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1'}):
+            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1','NEXTWISE_BETA_LEGAL_CONTENT':''}):
+                self.assertEqual(post('admin_registration',opening)[0],403)
+            legal={lang:{key:'Synthetic approved '+lang+' '+key for key in ('privacy','terms','beta')} for lang in ('en','fr')}
+            with patch.dict(os.environ,{'NEXTWISE_BETA_LEGAL_APPROVED':'1','NEXTWISE_BETA_LEGAL_CONTENT':json.dumps(legal)}):
                 self.assertEqual(post('admin_registration',opening),(200,{'updated':True}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='registration_changed'",(self.user,)).fetchone()[0],2)

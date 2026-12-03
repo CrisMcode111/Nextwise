@@ -41,9 +41,9 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 
 | Requirement | Status | Evidence or exact remaining work |
 |---|---|---|
-| English/French legal drafts reflecting actual flows | Failed | Drafts exist; complete end-to-end reconciliation with current flows and all required disclosures, including current limitations. |
+| English/French legal drafts reflecting actual flows | Failed | Drafts now describe the expanded account export and its current omissions in both languages; complete end-to-end reconciliation with all flows and required disclosures remains. |
 | Legal approval, controller/contact, bases, transfers and publication | Externally blocked | Owner/legal decisions and provider contracts are missing; drafts are not approved or publishable. |
-| Public packaged legal page with safe approval gating | Failed | No completed approved-content publication path has been demonstrated; implement independent page/packaging behavior without publishing unapproved claims. |
+| Public packaged legal page with safe approval gating | Satisfied | `/legal` and `/api/legal` are in the allowlisted package. The API returns content only with the explicit approval flag and all three bounded EN/FR sections; otherwise the page displays an unavailable notice. `test_legal_publication.py` covers missing, malformed, incomplete and approved configurations, language switching and text-only rendering. Packaged HTTP/TLS tests verify registration remains closed without the same complete configuration. Actual content approval and publication remain external. |
 | Complete English/French user and owner interfaces | Failed | Selected French browser paths passed; inventory all controls, dynamic server values, errors and legal navigation; implement missing translations and test both languages. |
 | Language behavior and original quotations preserved | Failed | Selected prompt/quotation checks exist; full packaged language-switching and untranslated-source acceptance remains. |
 

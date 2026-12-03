@@ -129,3 +129,4 @@
 @keyframes lens-focus { from { transform:scale(.91,1.04) skewY(-2deg); opacity:.65; } to { transform:scale(1,.92) skewY(2deg); opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .lens-ui .activity-lens { animation:none; } }
 @media (max-width:400px) { .lens-ui .activity-field { width:80px; flex-basis:80px; } }
+.legal-text { white-space: pre-wrap; }
