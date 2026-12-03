@@ -1,0 +1,83 @@
+# WhatNext Lens: bilingual beta legal drafts
+
+**Draft for owner and legal review. Not approved or ready for publication.** Complete the bracketed fields, determine the legal bases and transfer safeguards, verify the actual provider contracts and configuration, and reconcile these texts with the finished export, deletion and retention procedures before enabling registration. The proposed 90-day period is not yet enforced. These drafts do not certify legal compliance.
+
+## Privacy Policy — draft
+
+### Controller and contact
+
+WhatNext Lens by OriaLabs is operated by **[full legal name and address of controller]**. For privacy questions and requests, contact **[privacy contact and address]**. The applicable supervisory authority is **[identify authority and contact]**.
+
+### Information and purposes
+
+Google sign-in and Supabase Auth are intended to authenticate you using a verified identity. Supabase stores authentication information; the application uses the Supabase user identifier to manage admission and account isolation. The application stores admission status, discovery usage and limited diagnostic and provider-usage metadata to operate, secure and manage the beta. Optional structured feedback and any comment you choose to submit help the owner assess the product. Feedback is optional; do not include confidential or sensitive information in comments. Pseudonymous identifiers and feedback may still be personal data.
+
+Your projects, imported document text, saved opportunities, notes and decisions are kept in your browser's local workspace. They do not automatically synchronize between devices. Anyone with access to the same browser profile may be able to read them; local storage is not encrypted private cloud storage. You can delete the local workspace using the workspace controls, and browser data removal may also erase it. Account-specific storage reduces accidental cross-account display; it does not secure a shared browser profile.
+
+When you initiate a discovery, necessary project context and clarification answers are sent to OpenAI to plan and assess research. Search queries derived from that context are sent to Tavily; do not submit information you cannot share with these providers. Public GitHub repository ingestion contacts GitHub and retrieves public repository information when requested. Project files are processed for extraction in the browser; the resulting context may be transmitted if you choose to run discovery. Vercel hosts the application and processes requests; Supabase provides authentication and the application database. Providers may process operational and security data under their applicable terms. The public demo uses synthetic material and does not run external research.
+
+**Legal bases:** [owner/legal reviewer must specify the applicable basis for authentication, service operation, security, usage accounting and optional feedback, including any balancing test or consent mechanism required]. Do not treat this draft as a determination of lawful basis.
+
+### Retention, rights and transfers
+
+Account information is intended to be kept while access is maintained. The proposed beta policy is to retain usage and structured feedback for 90 days after collection; cleanup and account deletion are not yet fully implemented. Some limited records may need to be retained for quota integrity, security or other justified obligations; their scope and duration require approval. Provider-side retention and backups are governed by the relevant service configuration and terms and must be confirmed before launch. Generalized findings should not identify individuals, but pseudonymization alone is not anonymization.
+
+You may request access, correction, export or deletion and exercise other rights available under applicable law by contacting **[privacy contact]**. The owner must verify the requester and explain any applicable limits or retention. Browser-local project data must also be managed on the device where it is stored. The current owner export covers selected application records; authentication-provider data and local projects require separate procedures. Full deletion and retention procedures must be completed before launch.
+
+Providers and their subprocessors may process data outside your country. **[Identify actual regions, recipients, applicable transfer mechanisms and how to obtain information about safeguards.]** A selected database region does not establish that every operational record stays there. You may complain to **[competent supervisory authority]**, subject to applicable law.
+
+## Politique de confidentialité — projet
+
+### Responsable et contact
+
+WhatNext Lens par OriaLabs est exploité par **[nom légal complet et adresse du responsable]**. Pour toute question ou demande relative aux données personnelles : **[contact et adresse]**. Autorité de contrôle compétente : **[autorité et coordonnées]**.
+
+### Données et finalités
+
+La connexion Google et Supabase Auth servent à authentifier une identité vérifiée. Supabase conserve les informations d'authentification ; l'application utilise l'identifiant Supabase pour gérer l'admission et l'isolation des comptes. Elle conserve le statut d'admission, l'utilisation des recherches et des métadonnées limitées de diagnostic et d'utilisation des fournisseurs pour exploiter, sécuriser et gérer la bêta. Les évaluations structurées facultatives et les commentaires que vous choisissez d'envoyer aident le responsable à évaluer le produit. Les avis sont facultatifs ; n'y incluez pas d'informations confidentielles ou sensibles. Les identifiants pseudonymisés et les avis peuvent rester des données personnelles.
+
+Vos projets, textes extraits de documents, opportunités enregistrées, notes et décisions restent dans l'espace local du navigateur. Ils ne sont pas automatiquement synchronisés entre appareils. Toute personne ayant accès au même profil de navigateur peut les lire ; le stockage local n'est pas un stockage cloud privé chiffré. Vous pouvez supprimer l'espace local avec les commandes prévues ; l'effacement des données du navigateur peut également le supprimer. La séparation par compte limite l'affichage accidentel entre comptes, mais ne sécurise pas un profil partagé.
+
+Lorsque vous lancez une recherche, le contexte nécessaire du projet et vos réponses de clarification sont transmis à OpenAI pour planifier et évaluer la recherche. Les requêtes de recherche dérivées de ce contexte sont envoyées à Tavily ; ne soumettez pas d'informations que vous ne pouvez pas partager avec ces fournisseurs. À votre demande, l'import d'un dépôt GitHub public contacte GitHub et récupère des informations publiques. Les fichiers de projet sont traités dans le navigateur pour extraction ; le contexte obtenu peut être transmis si vous lancez une recherche. Vercel héberge l'application et traite les requêtes ; Supabase fournit l'authentification et la base de données. Les fournisseurs peuvent traiter des données techniques et de sécurité selon leurs conditions applicables. La démonstration publique utilise des données synthétiques et ne lance pas de recherche externe.
+
+**Bases juridiques :** [le responsable et son conseil doivent déterminer la base applicable à l'authentification, au fonctionnement, à la sécurité, au suivi d'utilisation et aux avis facultatifs, ainsi que toute mise en balance ou tout consentement requis]. Ce projet ne constitue pas une détermination de base juridique.
+
+### Conservation, droits et transferts
+
+Les données de compte doivent être conservées pendant le maintien de l'accès. La politique proposée pour la bêta prévoit 90 jours après collecte pour l'utilisation et les avis structurés ; le nettoyage et la suppression du compte ne sont pas encore entièrement mis en œuvre. Certains enregistrements limités peuvent devoir être conservés pour l'intégrité des quotas, la sécurité ou d'autres obligations justifiées ; leur portée et leur durée doivent être approuvées. La conservation et les sauvegardes chez les fournisseurs dépendent de leur configuration et de leurs conditions, à confirmer avant le lancement. Les conclusions généralisées ne devraient pas identifier les personnes, mais la pseudonymisation ne suffit pas à anonymiser les données.
+
+Vous pouvez demander l'accès, la rectification, l'export ou la suppression et exercer les autres droits prévus par le droit applicable auprès de **[contact]**. Le responsable doit vérifier l'identité du demandeur et expliquer les limites ou conservations applicables. Les données locales du navigateur doivent aussi être gérées sur l'appareil concerné. L'export actuel du responsable couvre certains enregistrements applicatifs ; les données du fournisseur d'authentification et les projets locaux nécessitent des procédures distinctes. Les procédures complètes de suppression et de conservation doivent être achevées avant le lancement.
+
+Les fournisseurs et leurs sous-traitants peuvent traiter des données hors de votre pays. **[Préciser les régions et destinataires effectifs, les mécanismes de transfert applicables et le moyen d'obtenir les garanties.]** Le choix d'une région de base de données ne garantit pas que toutes les données d'exploitation y restent. Vous pouvez saisir **[autorité de contrôle compétente]**, selon le droit applicable.
+
+## Terms of Use — draft
+
+WhatNext Lens is an experimental research aid provided by **[legal operator]** under **[applicable governing law and mandatory consumer-rights review]**. You must be authorized to submit the information you provide and use the service lawfully. Do not upload secrets, sensitive personal information or material you cannot share with the providers identified in the Privacy Policy. Do not attempt to bypass access controls, quotas or security protections.
+
+Outputs can be incomplete, inaccurate, outdated or unsuitable for your situation. Check sources and obtain appropriate independent advice before acting; a source quotation match does not establish that the source is true. You remain responsible for your decisions and for local copies of your work. The beta may be changed, interrupted or withdrawn. Access and usage allowances are limited and may change; an account does not guarantee admission. **[Owner and counsel: complete availability, liability, termination and applicable-law provisions without removing mandatory rights.]**
+
+Contact: **[operator contact]**. Effective date: **[date after approval]**.
+
+## Conditions d'utilisation — projet
+
+WhatNext Lens est un outil expérimental d'aide à la recherche fourni par **[exploitant légal]**, soumis à **[droit applicable et examen des droits impératifs des consommateurs]**. Vous devez être autorisé à soumettre les informations fournies et utiliser le service légalement. Ne transmettez pas de secrets, de données personnelles sensibles ou de documents que vous ne pouvez pas partager avec les fournisseurs indiqués dans la politique de confidentialité. Ne cherchez pas à contourner les contrôles d'accès, les quotas ou les protections de sécurité.
+
+Les résultats peuvent être incomplets, inexacts, périmés ou inadaptés à votre situation. Vérifiez les sources et obtenez un conseil indépendant approprié avant toute décision ; la correspondance d'une citation ne prouve pas la véracité de sa source. Vous restez responsable de vos décisions et des copies locales de votre travail. La bêta peut être modifiée, interrompue ou retirée. L'accès et les quotas sont limités et peuvent changer ; un compte ne garantit pas l'admission. **[Responsable et conseil : compléter les dispositions de disponibilité, responsabilité, résiliation et droit applicable sans écarter les droits impératifs.]**
+
+Contact : **[contact de l'exploitant]**. Date d'effet : **[date après approbation]**.
+
+## Beta Notice — draft
+
+This is a limited experimental beta. Admission and discovery depend on available capacity and owner-configured limits. Discoveries may fail, require clarification, or return fewer than three opportunities. A lost response is not automatically replayed. Saved workspace data stays in this browser and can be lost when browser data is cleared. Feedback is optional. Do not rely on the service for urgent or consequential decisions. Report issues to **[support contact]**.
+
+## Informations relatives à la bêta — projet
+
+Il s'agit d'une bêta expérimentale limitée. L'admission et les recherches dépendent de la capacité disponible et des limites fixées par le responsable. Une recherche peut échouer, demander une clarification ou proposer moins de trois pistes. Une réponse perdue n'est pas automatiquement relancée. L'espace enregistré reste dans ce navigateur et peut disparaître si ses données sont effacées. Les avis sont facultatifs. Ne vous appuyez pas sur le service pour des décisions urgentes ou importantes. Signalez les problèmes à **[contact d'assistance]**.
+
+## Provider and release review references
+
+- [Supabase data processing addendum](https://supabase.com/legal/customer-resources/data-processing-addendum) and [data residency and transfers](https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq): verify the applicable agreement, region and subprocessors; operational data may be processed elsewhere.
+- [OpenAI data processing addendum](https://openai.com/policies/data-processing-addendum/) and [API data controls](https://developers.openai.com/api/docs/guides/your-data): verify the actual account's terms and retention settings; do not assume optional controls are enabled.
+- [Vercel legal hub](https://vercel.com/legal): verify the applicable hosting terms, DPA and subprocessors for the selected plan.
+- [Tavily contracting information](https://help.tavily.com/articles/3473422950-governing-terms-contracting-permissions): obtain and review the applicable privacy terms, data processing agreement, retention and subprocessor list for the actual account. These have not been independently established by this draft.
+- [Google OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies): verify consent-screen and identity disclosures for the configured application.
