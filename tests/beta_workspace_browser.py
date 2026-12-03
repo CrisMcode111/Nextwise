@@ -32,7 +32,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':False},'usage':{},
                 'users':{},'feedback':{'feasibility':{'responses':0,'eligible':1,'missing':1}},'open_investigations':0}
             elif self.path=='/api/admin/users-page': value={'users':[{'user_id':USER,'status':'admitted'}],'next':None}
-            elif self.path=='/api/admin/cases-page': value={'cases':[{'id':USER,'investigator':'evidence','trigger':'missing_source_date','observation':'A returned recommendation had no usable search-provider publication date. This is a review signal, not proof of a defect or of the development date.','engine_version':'v1','feedback_count':0,'status':'open','version':1,'human_validated':False}]}
+            elif self.path=='/api/admin/cases-page': value={'cases':[{'id':USER,'investigator':'evidence','trigger':'missing_source_date','observation':'A returned recommendation had no usable search-provider publication date. This is a review signal, not proof of a defect or of the development date.','engine_version':'v1','feedback_count':0,'status':'open','version':1,'human_validated':False},
+                {'id':USER,'investigator':'relevance','trigger':'cost_concern','observation':'A user submitted the structured signal cost_concern. Review is required; this is not a confirmed defect.','engine_version':'v1','feedback_count':1,'status':'under_review','version':1,'human_validated':False}]}
             elif self.path=='/api/admin/case-observations': value={'observations':[{'id':USER,'discovery_id':USER,'recommendation_id':None,'event_type':'reason','evaluation':'insufficient_evidence','engine_version':'v1','created_at':'2026-01-01T00:00:00Z'}],'next':None}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
@@ -46,9 +47,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                              'notice':'Public repository content is untrusted; review and edit before discovery.'}
             elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
-                'generalized_finding':'Synthetic finding','affected_component':'ranking','baseline_version':'v1','candidate_version':'v2',
+                'generalized_finding':'Synthetic finding','affected_component':'Unknown','baseline_version':'v1','candidate_version':'v2',
                 'evaluation_criteria':'baseline comparison','experiment_outcome':'pending','rollback_reference':'v1',
-                'approval_state':'draft','record_version':1}]}
+                'approval_state':'draft','record_version':1,'related_cases':[{'id':USER,'engine_version':'v1','trigger':'cost_concern','status':'under_review'}]}]}
             elif self.path=='/api/admin/evolution-edit': value={'updated':True}
             elif self.path=='/api/admin/user-state': value={'updated':True}
             elif self.path=='/api/discover':
@@ -199,16 +200,18 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Charger les observations liées')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Ce signal appelle un examen') && document.querySelector('#admin-overview').textContent.includes('date de publication de la source absente')")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('signal structuré « problème de coût »') && document.querySelector('#admin-overview').textContent.includes('ce n’est pas un défaut confirmé')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger les observations liées').click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement')"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement')")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Signaux structurés uniquement') && document.querySelector('#admin-overview').textContent.includes('preuves insuffisantes')")
         # Two controls share the label; select the evolution section's final load button.
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].filter(x=>x.textContent==='Charger les dossiers').at(-1).click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Synthetic finding')"):break
             time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Composant concerné: Unknown') && document.querySelector('#admin-overview').textContent.includes('problème de coût · en cours d’examen') && document.querySelector('#admin-overview').textContent.includes('État: brouillon')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Modifier le brouillon').click()")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview textarea')].some(x=>x.value==='Synthetic finding')")
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Enregistrer le brouillon')")

@@ -75,12 +75,24 @@
     'The same source URL had conflicting usable search-provider publication dates within one discovery. This does not establish which date is correct.':'La même adresse de source présentait des dates de publication utilisables contradictoires dans une recherche. Cela ne permet pas de déterminer la date correcte.',
     'At least two otherwise eligible candidates referenced the same source within one discovery. This is a review signal, not proof of duplicate recommendations.':'Au moins deux propositions admissibles citent la même source dans une recherche. Ce signal appelle un examen et ne prouve pas une duplication.'});
   Object.assign(french,{'quotation_validation_failure':'échec de validation de citation','evidence_validation':'validation des preuves','Quotation failures':'Citations non concordantes','One or more candidate quotations did not match their supplied source excerpts. Matching does not establish source truth; review is required.':'Une ou plusieurs citations proposées ne correspondent pas aux extraits fournis. Une correspondance ne garantit pas la véracité de la source ; un examen est nécessaire.'});
+  Object.assign(french,{'Action':'Action','Status':'État','reason':'motif','execution_signal':'signal d’exécution',
+    'already_known':'déjà connue','already_implemented':'déjà mise en œuvre','not_relevant':'non pertinente',
+    'too_expensive':'trop coûteuse','too_complex':'trop complexe','insufficient_evidence':'preuves insuffisantes',
+    'insufficient_novelty':'nouveauté insuffisante','valuable':'utile','relevance_concern':'problème de pertinence',
+    'cost_concern':'problème de coût','complexity_concern':'problème de complexité',
+    'draft':'brouillon','approved':'approuvé','yes':'oui','no':'non'});
+  for(const [code,label] of Object.entries({insufficient_evidence:'preuves insuffisantes',relevance_concern:'problème de pertinence',
+    already_implemented:'déjà mise en œuvre',cost_concern:'problème de coût',complexity_concern:'problème de complexité',
+    insufficient_novelty:'nouveauté insuffisante'})){
+    french[`A user submitted the structured signal ${code}. Review is required; this is not a confirmed defect.`]=
+      `Un utilisateur a transmis le signal structuré « ${label} ». Un examen est nécessaire ; ce n’est pas un défaut confirmé.`;
+  }
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
     ['#admin-shutdown','Stop new discovery stages']]){const n=document.querySelector(selector);if(n)n.textContent=tr(text);}
   const add=(tag,text,parent)=>{const node=document.createElement(tag);node.textContent=tr(text);parent.append(node);return node;};
-  const row=(parent,label,value)=>add('p',tr(label)+': '+tr(value===null||value===undefined?'Not recorded':String(value)),parent);
+  const row=(parent,label,value,raw=false)=>add('p',tr(label)+': '+(value===null||value===undefined?tr('Not recorded'):raw?String(value):tr(String(value))),parent);
   async function load(){
     overview.replaceChildren();shutdown.hidden=true;status.textContent=tr('Loading overview…');
     try{
@@ -242,8 +254,8 @@
         for(const record of result.records){const item=add('div','',records);
           for(const [label,key] of [['Case ID','case_id'],['Record type','record_type'],['Generalized finding','generalized_finding'],
             ['Affected component','affected_component'],['Baseline version','baseline_version'],['Candidate version','candidate_version'],
-            ['Evaluation criteria','evaluation_criteria'],['Experiment outcome','experiment_outcome'],['Rollback reference','rollback_reference'],['Status','approval_state']])row(item,label,record[key]);
-          for(const related of (record.related_cases||[])) row(item,'Related case',related.id+' · '+related.engine_version+' · '+related.trigger+' · '+related.status);
+            ['Evaluation criteria','evaluation_criteria'],['Experiment outcome','experiment_outcome'],['Rollback reference','rollback_reference'],['Status','approval_state']])row(item,label,record[key],key!=='approval_state');
+          for(const related of (record.related_cases||[])) row(item,'Related case',related.id+' · '+related.engine_version+' · '+tr(related.trigger)+' · '+tr(related.status),true);
           if(record.approval_state==='draft'){
             const related=document.createElement('textarea');related.maxLength=800;related.value=(record.related_cases||[]).map(c=>c.id).join('\n');
             add('label','Related case IDs (one per line)',item).append(related);
