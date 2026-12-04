@@ -260,6 +260,14 @@ function cards(app){return app.nodes.get('#tool-candidates').querySelectorAll('a
   parser.pdf={getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[]}),cleanup(){}})}),destroy:async()=>{destroyed++;}})};
   await assert.rejects(vm.runInContext('readPdfText(new Uint8Array(),pdf)',parser),/OCR/);
   assert.equal(destroyed,3,'PDF tasks are destroyed on success and failure');
+  parser.file={name:'fixture.pdf',size:5,arrayBuffer:async()=>new TextEncoder().encode('%PDF-').buffer};
+  parser.pdf={GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:'x'.repeat(12001)}]}),cleanup(){}})}),destroy:async()=>{destroyed++;}})};
+  await assert.rejects(vm.runInContext('readProjectFile(file,()=>Promise.resolve(pdf))',parser),/too much text/);
+  parser.pdf={GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.reject(new Error('This PDF took too long to read. Please paste a short excerpt instead.')),destroy:async()=>{destroyed++;}})};
+  await assert.rejects(vm.runInContext('readProjectFile(file,()=>Promise.resolve(pdf))',parser),/took too long/);
+  parser.pdf={GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.reject(new Error('SECRET_DOCUMENT_CONTENT')),destroy:async()=>{destroyed++;}})};
+  await assert.rejects(vm.runInContext('readProjectFile(file,()=>Promise.resolve(pdf))',parser),error=>/encrypted, damaged or unsupported/.test(error.message)&&!error.message.includes('SECRET_DOCUMENT_CONTENT'));
+  assert.equal(destroyed,6,'PDF tasks are destroyed when import fails');
   for(const instance of [app,reload,partial,zero,blocked,skipped,failed,tailored,food,salon,foodReload,salonReload,blank,single]){
     assert(instance.calls.every(call=>call.url==='/api/demo'||call.url.startsWith('/api/discover?need=')));
     assert(!JSON.stringify(instance.calls).includes('Private browser text'));

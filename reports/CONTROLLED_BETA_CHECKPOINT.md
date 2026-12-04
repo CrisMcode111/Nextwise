@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+PDF import now reports the bounded parser's too-long and timeout failures accurately, allowing their existing French translations to be used, while unexpected parser errors remain generic and cannot expose document content. Focused offline PDF and translation tests and the packaged Chrome test passed; the user-experience and bilingual rows remain open. No provider, production data or activation was involved.
+
 Unassigned legacy history now localizes an application-generated fallback title while preserving a user-provided identical title. The packaged Chrome test passed in both languages and verified source text and legacy storage preservation. The complete bilingual criterion remains open; matrix counts remain 28 satisfied, 9 incomplete and 8 externally blocked. No paid calls, activation or production changes occurred.
 
 The packaged HTTP/TLS integration passed with simulated provider timeout, accounting-write rejection and assessment-stage denial after search. Each verifies that later calls stop and disposable PostgreSQL retains prior uncertain usage. Together with the existing financial failure matrix, local workflow and PostgreSQL tests, this satisfies the financial failure-matrix row under the owner-approved addendum. The broader integrated quota row remains incomplete, and provider billing, financial acceptance and hosting remain external gates. Matrix: 28 satisfied, 9 incomplete, 8 externally blocked. No paid calls or production changes occurred.

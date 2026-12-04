@@ -81,5 +81,13 @@ async function readProjectFile(file,pdfLoader=()=>import('/pdfjs/pdf.mjs')){
   if(new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw new Error('This file is not a readable PDF.');
   const pdf=await pdfLoader();pdf.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.mjs';
   try{return await readPdfText(bytes,pdf);}
-  catch(error){throw new Error(error.message?.startsWith('Please')||error.message?.startsWith('I couldn’t')?error.message:'I couldn’t read this PDF. It may be encrypted, damaged or unsupported. Please paste its text instead.');}
+  catch(error){
+    // Surface only errors produced by our bounded parser; library errors may
+    // contain untrusted document content and must not reach the interface.
+    const known=new Set(['Please use a PDF with at most 20 pages.',
+      'This PDF has too much text. Please use a shorter document or paste an excerpt.',
+      'I couldn’t find readable text in this PDF. Scanned files need OCR; please paste the text instead.',
+      'This PDF took too long to read. Please paste a short excerpt instead.']);
+    throw new Error(known.has(error.message)?error.message:'I couldn’t read this PDF. It may be encrypted, damaged or unsupported. Please paste its text instead.');
+  }
 }

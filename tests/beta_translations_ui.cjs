@@ -17,6 +17,8 @@ assert.equal(state.context.window.NEXTWISE_LANGUAGE,'fr');
 assert.equal(state.context.document.documentElement.lang,'fr');
 assert.equal(state.context.window.WhatNextI18n.t('demo'),'Explorer la démo');
 assert.equal(state.context.window.WhatNextI18n.ui('Your investigation'),'Votre investigation');
+assert.equal(state.context.window.WhatNextI18n.ui('This PDF has too much text. Please use a shorter document or paste an excerpt.'),'Ce PDF contient trop de texte. Utilisez un document plus court ou collez un extrait.');
+assert.equal(state.context.window.WhatNextI18n.ui('This PDF took too long to read. Please paste a short excerpt instead.'),'La lecture de ce PDF a pris trop de temps. Collez plutôt un court extrait.');
 assert.equal(state.context.window.WhatNextI18n.ui('A source quote is never translated.'),'A source quote is never translated.');
 let selector=state.topbar.children[0].children[0];selector.value='en';selector.onchange();
 assert.equal(state.stored['nextwise.language'],'en');assert.equal(state.reloads(),1);
