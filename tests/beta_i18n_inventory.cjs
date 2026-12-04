@@ -31,6 +31,11 @@ const adminMessages=new Set([
   ...collect(read('admin.js'),String.raw`\btr\(`+literal),
   ...collect(read('admin.js'),String.raw`\b(?:add|row)\([^,]+,\s*`+literal),
 ]);
+// Labels passed through loops are not literal arguments to row()/add().
+const tupleLists=[...read('admin.js').matchAll(/for\(const \[label,key(?:,max)?\] of (\[(?:\[[^\]]+\],?|\s)+\])\)/g)];
+for(const list of tupleLists)
+  for(const label of collect(list[1],String.raw`\[`+literal+String.raw`\s*,`)) adminMessages.add(label);
+assert(tupleLists.length>=8,'administration tuple-label inventory unexpectedly incomplete');
 for(const message of adminMessages)
   if(message)assert(Object.hasOwn(french,message),`admin translation: ${message}`);
 for(const [code,labels] of Object.entries(auditActions))
