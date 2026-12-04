@@ -66,7 +66,7 @@ class BetaPostgresTests(unittest.TestCase):
     def test_privacy_candidate_inventory_is_subject_scoped_and_protected(self):
         self.sql("""
         do $$
-        declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); d uuid; d2 uuid; rec uuid; f uuid;
+        declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); d uuid; d2 uuid; rec uuid; f uuid; f2 uuid;
           c uuid:=gen_random_uuid(); other_case uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid(); result jsonb;
         begin
           insert into auth.users(id) values(u),(v);
@@ -117,6 +117,40 @@ class BetaPostgresTests(unittest.TestCase):
           perform whatnext_private.admin_expire_feedback(v);
           if not exists(select 1 from whatnext_private.feedback_events where id=f) then
             raise exception 'retention removed pending review evidence'; end if;
+          insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key,created_at)
+            values(d2,v,'reason','valuable','privacy-inventory',gen_random_uuid(),clock_timestamp()-interval '91 days') returning id into f2;
+          if not whatnext_private.admin_set_retention_hold(u,d2,'legal',true,'Synthetic hold',current_date+30) then raise exception 'second hold failed'; end if;
+          perform whatnext_private.admin_expire_feedback(u);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f2) then raise exception 'retention removed held feedback'; end if;
+          if not whatnext_private.admin_set_retention_hold(u,d2,'legal',false,null,null) then raise exception 'second hold release failed'; end if;
+          perform whatnext_private.admin_expire_feedback(u);
+          if exists(select 1 from whatnext_private.feedback_events where id=f2) then raise exception 'released feedback not eligible'; end if;
+          if not whatnext_private.admin_privacy_review_decide(v,u,'case',c,'Synthetic accounting exception',current_date+30,whatnext_private.privacy_review_fingerprint('case',c),'Approved synthetic excerpt') then
+            raise exception 'case decision failed'; end if;
+          result:=whatnext_private.admin_privacy_review_export(u,null,null);
+          if result::text not like '%Approved synthetic excerpt%' or result::text like '%PRIVATE_CASE_TEXT%'
+            or whatnext_private.admin_privacy_review_export(v,null,null)<>'[]'::jsonb then
+            raise exception 'review export isolation failed'; end if;
+          update whatnext_private.investigation_cases set observation='SYNTHETIC_CHANGED' where id=c;
+          result:=whatnext_private.admin_privacy_review_export(u,null,null);
+          if result::text like '%Approved synthetic excerpt%' then raise exception 'stale excerpt disclosed'; end if;
+          if not whatnext_private.admin_privacy_review_decide(v,u,'case',c,'Synthetic exception',current_date+30,whatnext_private.privacy_review_fingerprint('case',c),null)
+            or not whatnext_private.admin_privacy_review_decide(v,u,'evolution',e,'Synthetic exception',current_date+30,whatnext_private.privacy_review_fingerprint('evolution',e),null)
+            or not whatnext_private.admin_privacy_review_decide(v,u,'evolution',e2,'Synthetic exception',current_date+30,whatnext_private.privacy_review_fingerprint('evolution',e2),null)
+            then raise exception 'review decision failed'; end if;
+          if not whatnext_private.admin_set_retention_hold(v,d,'accounting',true,'Synthetic accounting hold',current_date+30)
+            then raise exception 'hold creation failed'; end if;
+          update whatnext_private.retention_holds set review_date=current_date-1 where discovery_id=d and released_at is null;
+          result:=whatnext_private.admin_erase_account_batch(v,u);
+          if result->>'status'<>'pending_retention' or not exists(select 1 from whatnext_private.feedback_events where id=f)
+            then raise exception 'hold failed to protect erasure'; end if;
+          if not whatnext_private.admin_set_retention_hold(v,d,'accounting',false,null,null)
+            then raise exception 'hold release failed'; end if;
+          result:=whatnext_private.admin_erase_account_batch(v,u);
+          if result->>'status'<>'more' then raise exception 'reviewed erasure did not proceed: %',result; end if;
+          result:=whatnext_private.admin_erase_account_batch(v,u);
+          if result->>'status'<>'completed' or not exists(select 1 from whatnext_private.case_quotation_refs where case_id=c and discovery_id=d2)
+            then raise exception 'reviewed erasure or other subject evidence failed'; end if;
         end $$;
         """)
         denied=self.sql("set role authenticated; select whatnext_private.admin_privacy_case_candidates(gen_random_uuid(),null,null)",check=False)

@@ -127,6 +127,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 ('/api/admin/erase-account','Erase account application data','Supprimer les données applicatives du compte',
                  [('more','More feedback remains; repeat the operation.','Des avis restent à supprimer ; répétez l’opération.'),
                   ('pending_execution','An execution is still active; retry after it ends or is reconciled.','Une exécution est encore active ; réessayez après sa fin ou sa réconciliation.'),
+                  ('pending_review','Shared investigation material requires review; erasure is not complete.','Les éléments d’enquête partagés nécessitent un examen ; la suppression n’est pas terminée.'),
+                  ('pending_retention','A retention hold prevents erasure.','Une mesure de conservation empêche la suppression.'),
                   ('completed','Selected application data removed. Usage and other data sources still require review.','Données applicatives sélectionnées supprimées. L’utilisation et les autres sources de données doivent encore être examinées.')]),
                 ('/api/admin/prepare-auth-deletion','Check readiness for Auth identity deletion','Vérifier la préparation à la suppression de l’identité Auth',
                  [('ready','Auth identity may be deleted by the owner after separate authorization.','L’identité Auth peut être supprimée par le propriétaire après une autorisation distincte.'),

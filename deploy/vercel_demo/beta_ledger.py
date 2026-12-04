@@ -41,6 +41,23 @@ class Ledger:
     def admin_erase_account_batch(self, actor, user):
         return self._call('select whatnext_private.admin_erase_account_batch(%s,%s)', (actor,user))[0]
 
+    def admin_privacy_review_page(self, values):
+        return self._call('select whatnext_private.admin_privacy_review_page(%s,%s,%s)',
+                          (values['user_id'],values['after_time'],values['after_user']))[0]
+
+    def admin_privacy_review_decide(self, actor, values):
+        return self._call('select whatnext_private.admin_privacy_review_decide(%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['user_id'],values['kind'],values['id'],values['rationale'],
+                           values['review_date'],values['fingerprint'],values['excerpt']))[0]
+
+    def admin_set_retention_hold(self, actor, values):
+        return self._call('select whatnext_private.admin_set_retention_hold(%s,%s,%s,%s,%s,%s)',
+                          (actor,values['discovery_id'],values['category'],values['active'],values['rationale'],values['review_date']))[0]
+
+    def admin_retention_holds_page(self, values):
+        return self._call('select whatnext_private.admin_retention_holds_page(%s,%s,%s)',
+                          (values['user_id'],values['after_time'],values['after_user']))[0]
+
     def admin_prepare_auth_deletion(self, actor, user):
         return self._call('select whatnext_private.admin_prepare_auth_deletion(%s,%s)', (actor,user))[0]
 
@@ -85,6 +102,9 @@ class Ledger:
                           (actor,values['id'],values['version'],values['case_ids']))[0]
 
     def admin_account_export(self, values):
+        if values['kind']=='privacy_review':
+            return self._call('select whatnext_private.admin_privacy_review_export(%s,%s,%s)',
+                              (values['user_id'],values['after_time'],values['after_user']))[0]
         if values['kind']=='administration':
             return self._call('select whatnext_private.admin_account_audit_export(%s,%s,%s)',
                               (values['user_id'],values['after_time'],values['after_user']))[0]

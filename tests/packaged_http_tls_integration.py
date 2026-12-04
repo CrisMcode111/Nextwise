@@ -455,6 +455,28 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],102)
                 self.assertIsNone(conn.execute("select whatnext_private.record_feedback(%s,%s,%s,'reason','insufficient_evidence',null,%s)",(target,target_discovery,target_recommendation,str(uuid.uuid4()))).fetchone()[0])
                 conn.execute("update whatnext_private.discoveries set state='interrupted' where id=%s",(target_discovery,))
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'pending_review','removed':0}))
+            review={'user_id':target,'after_time':None,'after_user':None}
+            self.assertEqual(post('admin_privacy_review',review,'fixture-other')[0],403)
+            code,page=post('admin_privacy_review',review);self.assertEqual(code,200)
+            self.assertGreater(len(page['items']),0);self.assertIsNone(page['next'])
+            for item in page['items']:
+                decision={'user_id':target,'kind':item['kind'],'id':item['item_id'],'rationale':'Synthetic justified retention',
+                          'review_date':'2099-12-31','fingerprint':item['fingerprint'],'excerpt':None}
+                self.assertEqual(post('admin_privacy_decide',decision,'fixture-other')[0],403)
+                self.assertEqual(post('admin_privacy_decide',decision),(200,{'recorded':True}))
+            request_review_export={'user_id':target,'kind':'privacy_review','after_time':None,'after_user':None}
+            code,review_export=post('admin_account_export',request_review_export);self.assertEqual(code,200)
+            self.assertTrue(all(item['status']=='justified_omission' and item['excerpt'] is None for item in review_export['records']))
+            self.assertEqual(post('admin_account_export',{**request_review_export,'user_id':self.other})[1]['records'],[])
+            hold={'discovery_id':target_discovery,'category':'accounting','active':True,'rationale':'Synthetic hold','review_date':'2099-12-31'}
+            self.assertEqual(post('admin_retention_hold',hold,'fixture-other')[0],403)
+            self.assertEqual(post('admin_retention_hold',hold),(200,{'updated':True}))
+            self.assertEqual(post('admin_retention_holds',review,'fixture-other')[0],403)
+            code,holds=post('admin_retention_holds',review);self.assertEqual(code,200)
+            self.assertEqual(len(holds['items']),1);self.assertEqual(holds['items'][0]['rationale'],'Synthetic hold')
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'pending_retention','removed':0}))
+            self.assertEqual(post('admin_retention_hold',{**hold,'active':False,'rationale':None,'review_date':None}),(200,{'updated':True}))
             self.assertEqual(post('admin_erase_account',erase),(200,{'status':'more','removed':100}))
             self.assertEqual(post('admin_erase_account',erase),(200,{'status':'more','removed':2}))
             self.assertEqual(post('admin_erase_account',erase),(200,{'status':'completed','removed':0}))
