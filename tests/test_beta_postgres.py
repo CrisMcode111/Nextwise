@@ -63,6 +63,42 @@ class BetaPostgresTests(unittest.TestCase):
         self.assertEqual(result, 'disabled')
         self.sql("delete from whatnext_private.beta_users where user_id='%s'; delete from auth.users where id='%s'; update whatnext_private.beta_settings set discovery_enabled=false" % (u,u))
 
+    def test_privacy_candidate_inventory_is_subject_scoped_and_protected(self):
+        self.sql("""
+        do $$
+        declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); d uuid; d2 uuid; rec uuid; f uuid;
+          c uuid:=gen_random_uuid(); other_case uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid(); result jsonb;
+        begin
+          insert into auth.users(id) values(u),(v);
+          insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(u,u,'admitted'),(v,v,'admitted');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'privacy-inventory','en','completed') returning id into d;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'privacy-inventory','en','completed') returning id into d2;
+          insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation)
+            values(c,'evidence','synthetic','privacy-inventory','PRIVATE_CASE_TEXT'),(other_case,'evidence','synthetic-other','privacy-inventory','OTHER_PRIVATE_CASE');
+          insert into whatnext_private.recommendation_refs(discovery_id) values(d) returning id into rec;
+          insert into whatnext_private.feedback_events(discovery_id,recommendation_id,user_id,event_type,evaluation,engine_version,idempotency_key)
+            values(d,rec,u,'reason','valuable','privacy-inventory',gen_random_uuid()) returning id into f;
+          insert into whatnext_private.case_feedback_refs values(c,f);
+          insert into whatnext_private.case_source_refs values(c,rec);
+          insert into whatnext_private.case_quotation_refs values(c,d,1),(other_case,d2,1);
+          insert into whatnext_private.case_execution_signal_refs values(c,d,1);
+          insert into whatnext_private.evolution_records(id,case_id,record_type,generalized_finding)
+            values(e,c,'fixture','PRIVATE_EVOLUTION_TEXT'),(e2,other_case,'fixture','OTHER_EVOLUTION');
+          insert into whatnext_private.evolution_related_cases(evolution_id,case_id) values(e2,c);
+          result:=whatnext_private.admin_privacy_case_candidates(u,null,null);
+          if jsonb_array_length(result)<>1 or result->0->>'id'<>c::text
+             or not (result->0->'evolution_ids' @> jsonb_build_array(e,e2))
+             or result::text like '%PRIVATE_%' then raise exception 'incorrect candidate scope'; end if;
+          result:=whatnext_private.admin_privacy_case_candidates(v,null,null);
+          if jsonb_array_length(result)<>1 or result->0->>'id'<>other_case::text then raise exception 'cross-user candidates'; end if;
+          if whatnext_private.admin_privacy_case_candidates(u,clock_timestamp(),null) is not null then raise exception 'invalid cursor'; end if;
+        end $$;
+        """)
+        denied=self.sql("set role authenticated; select whatnext_private.admin_privacy_case_candidates(gen_random_uuid(),null,null)",check=False)
+        self.assertNotEqual(denied.returncode,0)
+
     def test_http_global_rate_limit_and_privileges(self):
         self.sql("""
         do $$ begin
