@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+Unassigned legacy history now localizes an application-generated fallback title while preserving a user-provided identical title. The packaged Chrome test passed in both languages and verified source text and legacy storage preservation. The complete bilingual criterion remains open; matrix counts remain 28 satisfied, 9 incomplete and 8 externally blocked. No paid calls, activation or production changes occurred.
+
 The packaged HTTP/TLS integration passed with simulated provider timeout, accounting-write rejection and assessment-stage denial after search. Each verifies that later calls stop and disposable PostgreSQL retains prior uncertain usage. Together with the existing financial failure matrix, local workflow and PostgreSQL tests, this satisfies the financial failure-matrix row under the owner-approved addendum. The broader integrated quota row remains incomplete, and provider billing, financial acceptance and hosting remain external gates. Matrix: 28 satisfied, 9 incomplete, 8 externally blocked. No paid calls or production changes occurred.
 
 Packaged HTTP/TLS integration passed with injected reservation-adapter failure before execution and search-allowance storage failure after simulated planning. It verified zero calls and no reservation in the first case, and no subsequent provider calls with uncertain prior usage retained in disposable PostgreSQL in the second. The failures were injected at the adapter boundary, not a hosted database outage. The broader financial and integrated rows remain open; no real providers were contacted.

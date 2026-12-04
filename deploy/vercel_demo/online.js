@@ -198,7 +198,7 @@ function render(){
   const history=add('details','',workspace);history.className='dismissed-history';add('summary',tr('Dismissed opportunities (')+dismissed.length+')',history);
   if(!dismissed.length)add('p',tr('No dismissed opportunities.'),history).className='meta';
   for(const r of dismissed)renderCard(r,history,'history');
-  if(state.unassigned.length){const old=add('details','',workspace);add('summary',tr('Earlier unassigned history (')+state.unassigned.length+')',old);add('p',tr('These older decisions could not be reliably associated with a project. Their original details are unavailable.'),old);for(const r of state.unassigned){const line=add('p',r.innovation+' — '+tr(r.decision)+' ',old);safeLink(line,r.id,tr('Source'));}}
+  if(state.unassigned.length){const old=add('details','',workspace);add('summary',tr('Earlier unassigned history (')+state.unassigned.length+')',old);add('p',tr('These older decisions could not be reliably associated with a project. Their original details are unavailable.'),old);for(const r of state.unassigned){const line=add('p',(r.defaultInnovation?tr('Previously reviewed opportunity'):r.innovation)+' — '+tr(r.decision)+' ',old);safeLink(line,r.id,tr('Source'));}}
 }
 project.addEventListener('input',()=>{if(updateDescription(project.value))refreshProjects();});
 $('#project-select').onchange=e=>{const id=e.target.value;if(commit(s=>{s.current=id;})){clarificationPending=null;project.value=current().description;status.textContent=tr('Project changed.');render();}else refreshProjects();};

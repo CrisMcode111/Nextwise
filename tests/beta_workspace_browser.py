@@ -486,6 +486,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         legacy={'project':'A synthetic historical scheduling project.',
                 'choices':{'A synthetic historical scheduling project.\nhttps://example.com/no-title':'remember'},
                 'history':[{'innovation':'Publication date: not verified.','source_url':'https://example.com/legacy','decision':'dismiss'},
+                           {'source_url':'https://example.com/unassigned-no-title','decision':'explore'},
                            {'innovation':'Previously reviewed opportunity','source_url':'https://example.com/user-title','decision':'seen'}]}
         for language in ('en','fr'):
             browser.evaluate("localStorage.removeItem('nextwise.online.workspace.v2.user.%s');localStorage.removeItem('nextwise.online.workspace.v2');localStorage.setItem('nextwise.online.project.v1',%s);localStorage.setItem('nextwise.language',%s);location.reload()"%(USER,json.dumps(json.dumps(legacy)),json.dumps(language)))
@@ -505,6 +506,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes(%s)"%json.dumps(expected,ensure_ascii=False))
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes(%s)"%json.dumps('Piste examinée précédemment' if language=='fr' else 'Previously reviewed opportunity',ensure_ascii=False))
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Previously reviewed opportunity — ')")
+            expected_fallback=('Piste examinée précédemment — en cours d’exploration' if language=='fr'
+                               else 'Previously reviewed opportunity — explore')
+            assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes(%s)"%json.dumps(expected_fallback,ensure_ascii=False))
             assert browser.evaluate("!!localStorage.getItem('nextwise.online.project.v1')")
         assert len(Handler.discovery_languages)==before_demo
         print('PASS: packaged browser admission, activity, mobile width, French workspace and administration, account change')
