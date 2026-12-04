@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+A draft privacy-request runbook now covers verified identity mapping, per-section export pagination, shared case review, protected delivery, temporary-copy disposal and backup restoration. It does not choose an identity method, delivery service, retention schedule or disclosure rules on the owner's behalf; approval and operational testing remain necessary, so the associated matrix row remains incomplete. No real request or deletion was performed.
+
 The bilingual legal drafts now disclose bounded prior opportunity history and search excerpts sent for model assessment, the limited query preflight, local-only workspace interactions, and the server's future structured-event capability. A technical flow-to-disclosure inventory and dated provider-document review are recorded in the drafts. `pytest -q tests/test_legal_publication.py` passed. Draft preparation is complete, but account-specific terms, legal approval and publication remain external gates. Matrix: 27 satisfied, 10 incomplete, 8 externally blocked. No external provider account was accessed and beta activation remains disabled.
 
 The packaged HTTP/TLS integration now verifies that an exhausted individual daily quota and emergency shutdown reject new discovery without a provider call or reservation. It passed against disposable PostgreSQL and simulated providers; the first attempt exposed an empty test fixture, which was corrected. The numerical matrix remains 26 satisfied, 11 incomplete and 8 externally blocked. No external provider or production system was used.
