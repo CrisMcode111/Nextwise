@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 if Handler.repository_failure: code=400;value={'message':'The public repository could not be read.'}
                 else: value={'text':'A synthetic public clinic scheduling repository.',
                              'notice':'Public repository content is untrusted; review and edit before discovery.'}
-            elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'test_event','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
+            elif self.path=='/api/admin/audit-page': value={'audit':[{'id':USER,'actor_id':USER,'target_user_id':None,'action':'discovery_shutdown','created_at':'2026-01-01T00:00:00Z','details':{}}],'next':None}
             elif self.path=='/api/admin/evolutions-page': value={'records':[{'id':USER,'case_id':USER,'record_type':'experiment',
                 'generalized_finding':'Synthetic finding','affected_component':'Unknown','baseline_version':'v1','candidate_version':'v2',
                 'evaluation_criteria':'baseline comparison','experiment_outcome':'pending','rollback_reference':'v1',
@@ -352,9 +352,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent==='Enregistrer le brouillon')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Charger l') && x.textContent.includes('historique')).click()")
         for _ in range(50):
-            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')"):break
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('discovery_shutdown')"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')")
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Recherche arrêtée (discovery_shutdown)')")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes(new Date('2026-01-01T00:00:00Z').toLocaleString('fr',{dateStyle:'long',timeStyle:'short'}))")
         browser.evaluate("[...document.querySelectorAll('#admin-overview input')].find(x=>x.maxLength===36).value='%s'"%USER)
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger une page JSON').click()")
@@ -406,8 +406,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('structured signal cost_concern') && document.querySelector('#admin-overview').textContent.includes('not a confirmed defect')")
         browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Load audit history').click()")
         for _ in range(50):
-            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('test_event')"):break
+            if browser.evaluate("document.querySelector('#admin-overview').textContent.includes('discovery_shutdown')"):break
             time.sleep(.1)
+        assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('Discovery stopped (discovery_shutdown)')")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes(new Date('2026-01-01T00:00:00Z').toLocaleString('en',{dateStyle:'long',timeStyle:'short'}))")
         verify_admin_mutation_errors('en')
         verify_admin_errors('en')

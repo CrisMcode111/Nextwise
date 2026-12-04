@@ -89,6 +89,18 @@
     french[`A user submitted the structured signal ${code}. Review is required; this is not a confirmed defect.`]=
       `Un utilisateur a transmis le signal structuré « ${label} ». Un examen est nécessaire ; ce n’est pas un défaut confirmé.`;
   }
+  // Audit action codes are stable identifiers; show readable labels without altering stored records.
+  const auditActions={
+    discovery_shutdown:['Discovery stopped','Recherche arrêtée'], limits_updated:['Limits updated','Limites modifiées'],
+    user_state_changed:['User access changed','Accès utilisateur modifié'], registration_changed:['Registration changed','Inscriptions modifiées'],
+    case_reviewed:['Case reviewed','Dossier examiné'], evolution_created:['Evolution draft created','Brouillon d’évolution créé'],
+    evolution_decided:['Evolution decision recorded','Décision d’évolution enregistrée'], evolution_edited:['Evolution draft edited','Brouillon d’évolution modifié'],
+    expired_feedback_removed:['Expired feedback removed','Avis expirés supprimés'], account_erasure_started:['Account erasure started','Suppression du compte commencée'],
+    account_feedback_erased:['Account feedback erased','Avis du compte supprimés'], account_application_erasure_completed:['Application erasure completed','Suppression applicative terminée'],
+    auth_deletion_prepared:['Auth deletion prepared','Suppression Auth préparée'], billing_observation_recorded:['Billing observation recorded','Relevé de facturation enregistré'],
+    evolution_related_cases_updated:['Related cases updated','Dossiers associés modifiés']
+  };
+  const auditAction=code=>auditActions[code] ? auditActions[code][fr?1:0]+' ('+code+')' : code;
   const tr=text=>fr?(french[text]||text):text;
   for(const [selector,text] of [['#admin-title','Beta administration'],['#admin-return','Return to application'],
     ['#admin-description','This overview is available only to the configured owner after sign-in.'],['#admin-refresh','Refresh'],
@@ -338,7 +350,7 @@
         const response=await fetch('/api/admin/audit-page',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(auditCursor||{after_time:null,after_user:null})});
         if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.audit))throw Error();
         add('p','Showing up to 100 records per page.',audit);
-        for(const entry of result.audit){const item=add('div','',audit);row(item,'Time',entry.created_at);row(item,'Actor',entry.actor_id);row(item,'Target user',entry.target_user_id);row(item,'Action',entry.action);row(item,'Details',JSON.stringify(entry.details));}
+        for(const entry of result.audit){const item=add('div','',audit);row(item,'Time',entry.created_at);row(item,'Actor',entry.actor_id);row(item,'Target user',entry.target_user_id);row(item,'Action',auditAction(entry.action),true);row(item,'Details',JSON.stringify(entry.details));}
         if(result.next){const next=add('button','Next page',audit);next.type='button';next.onclick=()=>{auditCursor=result.next;return showAudit.onclick();};}
       }catch(_){status.textContent=tr('Audit history could not be loaded.');}finally{showAudit.disabled=false;}};
       row(overview,'Cases open or under review',data.open_investigations);shutdown.hidden=false;shutdown.disabled=!s.discovery_enabled;status.textContent=tr('Overview updated.');
