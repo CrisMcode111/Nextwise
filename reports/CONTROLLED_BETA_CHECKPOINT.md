@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+The complete 15-test disposable PostgreSQL suite passed after adding fixed-instant Europe/Paris checks for both DST transitions, the repeated autumn hour, local midnight and month rollover. This verifies database time-zone conversion and the existing current-period attribution tests; it does not simulate a reservation exactly at a future transition. The integrated quota row remains incomplete and the financial wording conflict remains unresolved. No production data or provider was used.
+
 A draft privacy-request runbook now covers verified identity mapping, per-section export pagination, shared case review, protected delivery, temporary-copy disposal and backup restoration. It does not choose an identity method, delivery service, retention schedule or disclosure rules on the owner's behalf; approval and operational testing remain necessary, so the associated matrix row remains incomplete. No real request or deletion was performed.
 
 The bilingual legal drafts now disclose bounded prior opportunity history and search excerpts sent for model assessment, the limited query preflight, local-only workspace interactions, and the server's future structured-event capability. A technical flow-to-disclosure inventory and dated provider-document review are recorded in the drafts. `pytest -q tests/test_legal_publication.py` passed. Draft preparation is complete, but account-specific terms, legal approval and publication remain external gates. Matrix: 27 satisfied, 10 incomplete, 8 externally blocked. No external provider account was accessed and beta activation remains disabled.

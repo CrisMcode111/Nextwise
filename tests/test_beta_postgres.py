@@ -213,6 +213,24 @@ class BetaPostgresTests(unittest.TestCase):
              or (timestamptz '2026-12-31 23:30:00+00' at time zone 'Europe/Paris')::date <> date '2027-01-01' then
             raise exception 'timezone boundary';
           end if;
+          -- Test both sides of each 2026 DST transition and local midnight,
+          -- including a month boundary. The repeated autumn hour must not
+          -- change the quota day or month.
+          if exists (
+            select 1 from (values
+              (timestamptz '2026-03-28 22:59:59+00', timestamp '2026-03-28 23:59:59'),
+              (timestamptz '2026-03-28 23:00:00+00', timestamp '2026-03-29 00:00:00'),
+              (timestamptz '2026-03-29 00:59:59+00', timestamp '2026-03-29 01:59:59'),
+              (timestamptz '2026-03-29 01:00:00+00', timestamp '2026-03-29 03:00:00'),
+              (timestamptz '2026-10-25 00:30:00+00', timestamp '2026-10-25 02:30:00'),
+              (timestamptz '2026-10-25 01:30:00+00', timestamp '2026-10-25 02:30:00'),
+              (timestamptz '2026-10-31 22:59:59+00', timestamp '2026-10-31 23:59:59'),
+              (timestamptz '2026-10-31 23:00:00+00', timestamp '2026-11-01 00:00:00')
+            ) as boundary(utc_time,expected_local)
+            where (utc_time at time zone 'Europe/Paris') <> expected_local
+               or date_trunc('month',utc_time at time zone 'Europe/Paris')::date
+                  <> date_trunc('month',expected_local)::date
+          ) then raise exception 'Paris DST or rollover conversion'; end if;
           insert into auth.users(id) values(u);
           update whatnext_private.beta_settings set registration_enabled=true, discovery_enabled=true, financial_exposure_accepted=true, max_admitted=30,global_daily=30;
           perform whatnext_private.admit(u);
