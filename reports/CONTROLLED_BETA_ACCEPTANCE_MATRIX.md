@@ -4,7 +4,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 
 ## Numerical status
 
-45 tracked rows: **26 satisfied, 11 incomplete, 8 externally blocked**. These are row counts, not a release-readiness score; overlapping criteria and external gates remain separate.
+45 tracked rows: **27 satisfied, 10 incomplete, 8 externally blocked**. These are row counts, not a release-readiness score; overlapping criteria and external gates remain separate.
 
 ## Investigation and Evolution Memory
 
@@ -45,7 +45,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 
 | Requirement | Status | Evidence or exact remaining work |
 |---|---|---|
-| English/French legal drafts reflecting actual flows | Failed | Drafts now describe the expanded account export and its current omissions in both languages; complete end-to-end reconciliation with all flows and required disclosures remains. |
+| English/French legal drafts reflecting actual flows | Satisfied | `docs/CONTROLLED_BETA_LEGAL_DRAFTS.md` reconciles both drafts against packaged identity, workspace, import, provider, feedback, export and retention flows, including bounded history and the current local-only interaction controls. Provider documentation was reviewed on 4 December 2026; `test_legal_publication.py` passed. Draft preparation is not legal approval, account-specific verification or publication; those remain separate external gates. |
 | Legal approval, controller/contact, bases, transfers and publication | Externally blocked | Owner/legal decisions and provider contracts are missing; drafts are not approved or publishable. |
 | Public packaged legal page with safe approval gating | Satisfied | `/legal` and `/api/legal` are in the allowlisted package. The API returns content only with the explicit approval flag and all three bounded EN/FR sections; otherwise the page displays an unavailable notice. `test_legal_publication.py` covers missing, malformed, incomplete and approved configurations, language switching and text-only rendering. Packaged HTTP/TLS tests verify registration cannot be opened without complete configuration and that withdrawal blocks new queue entries while existing admitted users can return. Migration 036 gates all server admission paths. Actual content approval and publication remain external. |
 | Complete English/French user and owner interfaces | Failed | Packaged browser tests exercise both-language demo, admission states, legacy import, workspace/network errors, feedback, owner section headings, legal navigation, and unchanged quotations and owner text. Both languages cover eleven owner loading/registration/limit failures, six case/evolution/user mutation failures, shutdown failure, all erasure/readiness outcomes and localized audit timestamps. New legacy imports distinguish the application's localized fallback title from a user's identical title. Older saved records lack that distinction, so their original title is preserved. Packaged browser tests also verify readable English and French audit action labels while preserving action codes; remaining conditional owner values and user and administrator paths still need complete coverage before closing this criterion. |
