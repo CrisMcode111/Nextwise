@@ -13,12 +13,12 @@ The acceptance row remains open for remaining integrated scenario coverage; sepa
 | Scenario | Evidence | Expected provider execution |
 |---|---|---|
 | Invalid project, language, identity, idempotency key or digest configuration | `test_pre_execution_rejections_make_no_paid_calls` | Zero calls. |
-| Identity, reconciliation, admission, reservation, claim or first-stage storage outage | Same test | Zero calls; no in-memory fallback. |
+| Identity, reconciliation, admission, reservation, claim or first-stage storage outage | Same test; packaged HTTP/TLS test injects reservation-adapter failure and checks no provider call or reservation | Zero calls; no in-memory fallback. |
 | Waiting, suspended or revoked admission | Same test; admission and identity suites | Zero calls. |
 | Disabled, shutdown, exhausted quota, active request, duplicate or conflicting idempotency | Same test and PostgreSQL reservation suite; packaged HTTP/TLS checks independently exercise shutdown and individual daily exhaustion, including no reservation | Zero calls for a rejected new execution. |
 | Invalid, rejected or unavailable clarification continuation | Same test; PostgreSQL clarification suite | Zero calls for that continuation. |
 | Denied or unavailable planning allowance | Same test | Zero calls. |
-| Denied or unavailable search or assessment allowance after earlier work | `test_later_stage_rejection_makes_no_further_paid_calls`; PostgreSQL shutdown test; packaged HTTP/TLS test shuts down after simulated planning and verifies the retained uncertain ledger entry | No call to the denied stage or later stage. Prior calls may already have incurred charges. |
+| Denied or unavailable search or assessment allowance after earlier work | `test_later_stage_rejection_makes_no_further_paid_calls`; PostgreSQL shutdown test; packaged HTTP/TLS tests inject a search-allowance storage outage and separately shut down after simulated planning, verifying retained uncertain ledger entries | No call to the denied stage or later stage. Prior calls may already have incurred charges. |
 | Individual daily/monthly and global daily/monthly limits | `test_quota_day_and_month_attribution`, `test_global_daily_and_monthly_boundaries`; reservation concurrency test | Rejected reservation does not acquire a provider allowance. |
 | Concurrent reservation and duplicate/conflicting idempotency | `test_concurrent_admission_reservation_and_permissions` | Only an authorized reservation can advance. |
 | Interrupted or expired execution, locked reconciliation | `test_timezone_and_expired_lease`, `test_reconciliation_skips_locked_discovery_and_preserves_usage` | Uncertain prior usage is retained; no automatic refund. |

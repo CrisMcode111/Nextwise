@@ -546,6 +546,25 @@ class PackagedHTTPTests(unittest.TestCase):
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,interrupted['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
                 conn.execute('update whatnext_private.beta_settings set discovery_enabled=true')
+            # Inject storage failures at the packaged adapter boundary while
+            # retaining real PostgreSQL reservations and ledger verification.
+            before=len(calls)
+            outage={'project':'Synthetic pre-execution storage outage test.','idempotency_key':str(uuid.uuid4())}
+            with patch.object(api.beta_ledger.Ledger,'reserve',side_effect=ConnectionError('synthetic outage')):
+                self.assertEqual(post('discover',outage,'fixture-other')[0],503)
+            self.assertEqual(len(calls),before)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(outage['idempotency_key'],)).fetchone()[0],0)
+            outage={'project':'Synthetic post-planning storage outage test.','idempotency_key':str(uuid.uuid4())}
+            original_consume=api.beta_ledger.Ledger.consume
+            def unavailable_search(ledger,user,discovery,attempt,lease,stage):
+                if stage=='search': raise ConnectionError('synthetic outage')
+                return original_consume(ledger,user,discovery,attempt,lease,stage)
+            with patch.object(api.beta_ledger.Ledger,'consume',unavailable_search):
+                self.assertEqual(post('discover',outage,'fixture-other')[0],503)
+            self.assertEqual(calls[before:],['model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,outage['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
             guarded={'project':'SYNTHETIC_GUARD clinic planning test project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,blocked=post('discover',guarded,'fixture-other')
             self.assertEqual((code,blocked['reason']),(422,'search_query_blocked'))
