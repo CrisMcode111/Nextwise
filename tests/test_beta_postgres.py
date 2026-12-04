@@ -76,7 +76,7 @@ class BetaPostgresTests(unittest.TestCase):
           insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
             values(v,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'privacy-inventory','en','completed') returning id into d2;
           insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation)
-            values(c,'evidence','synthetic','privacy-inventory','PRIVATE_CASE_TEXT'),(other_case,'evidence','synthetic-other','privacy-inventory','OTHER_PRIVATE_CASE');
+            values(c,'evidence','synthetic','privacy-inventory','PRIVATE_CASE_TEXT | OTHER_SUBJECT_EVIDENCE'),(other_case,'evidence','synthetic-other','privacy-inventory','OTHER_PRIVATE_CASE');
           insert into whatnext_private.recommendation_refs(discovery_id) values(d) returning id into rec;
           insert into whatnext_private.feedback_events(discovery_id,recommendation_id,user_id,event_type,evaluation,engine_version,idempotency_key)
             values(d,rec,u,'reason','valuable','privacy-inventory',gen_random_uuid()) returning id into f;
@@ -125,6 +125,37 @@ class BetaPostgresTests(unittest.TestCase):
           if not whatnext_private.admin_set_retention_hold(u,d2,'legal',false,null,null) then raise exception 'second hold release failed'; end if;
           perform whatnext_private.admin_expire_feedback(u);
           if exists(select 1 from whatnext_private.feedback_events where id=f2) then raise exception 'released feedback not eligible'; end if;
+          result:=whatnext_private.admin_privacy_review_text(u,'case',c);
+          if result->'fields'->>'observation'<>'PRIVATE_CASE_TEXT | OTHER_SUBJECT_EVIDENCE'
+             or whatnext_private.admin_privacy_review_text(v,'case',c) is not null then raise exception 'review text scope failed'; end if;
+          if whatnext_private.admin_privacy_apply_text(v,u,'case',c,'redact','observation','PRIVATE_CASE_TEXT','Synthetic privacy review',repeat('0',64))
+             then raise exception 'stale edit accepted'; end if;
+          if whatnext_private.admin_privacy_apply_text(v,u,'case',c,'erase','observation','PRIVATE_CASE_TEXT','PRIVATE_CASE_TEXT',result->>'fingerprint')
+             then raise exception 'fragment accepted in rationale'; end if;
+          if whatnext_private.admin_privacy_apply_text(v,u,'case',c,'erase','observation','E','Synthetic privacy review',result->>'fingerprint')
+             then raise exception 'ambiguous fragment accepted'; end if;
+          begin
+            if not whatnext_private.admin_privacy_apply_text(v,u,'case',c,'redact','observation','PRIVATE_CASE_TEXT','Synthetic privacy review',result->>'fingerprint')
+              then raise exception 'rollback fixture failed'; end if;
+            raise exception using message='fixture rollback', errcode='P0002';
+          exception when sqlstate 'P0002' then null;
+          end;
+          if (select observation from whatnext_private.investigation_cases where id=c)<>'PRIVATE_CASE_TEXT | OTHER_SUBJECT_EVIDENCE'
+             or exists(select 1 from whatnext_private.privacy_review_text_actions) then raise exception 'text edit did not roll back'; end if;
+          if not whatnext_private.admin_privacy_apply_text(v,u,'case',c,'redact','observation','PRIVATE_CASE_TEXT','Synthetic privacy review',result->>'fingerprint')
+             then raise exception 'redaction failed'; end if;
+          if (select observation from whatnext_private.investigation_cases where id=c)<>'[REDACTED] | OTHER_SUBJECT_EVIDENCE'
+             or (whatnext_private.admin_erase_account_batch(v,u)->>'status')<>'pending_review'
+             then raise exception 'redaction removed other evidence or bypassed review'; end if;
+          result:=whatnext_private.admin_privacy_review_text(u,'evolution',e);
+          if not whatnext_private.admin_privacy_apply_text(v,u,'evolution',e,'erase','generalized_finding','PRIVATE_EVOLUTION_TEXT','Synthetic privacy review',result->>'fingerprint')
+             then raise exception 'evolution erasure failed'; end if;
+          if (select generalized_finding from whatnext_private.evolution_records where id=e)<>''
+             or (select generalized_finding from whatnext_private.evolution_records where id=e2)<>'OTHER_EVOLUTION'
+             then raise exception 'evolution erasure changed unrelated evidence'; end if;
+          if exists(select 1 from whatnext_private.privacy_review_text_actions where rationale like '%PRIVATE_%')
+             or exists(select 1 from whatnext_private.admin_audit where details::text like '%PRIVATE_CASE_TEXT%')
+             then raise exception 'fragment copied into audit'; end if;
           if not whatnext_private.admin_privacy_review_decide(v,u,'case',c,'Synthetic accounting exception',current_date+30,whatnext_private.privacy_review_fingerprint('case',c),'Approved synthetic excerpt') then
             raise exception 'case decision failed'; end if;
           result:=whatnext_private.admin_privacy_review_export(u,null,null);
@@ -138,6 +169,9 @@ class BetaPostgresTests(unittest.TestCase):
             or not whatnext_private.admin_privacy_review_decide(v,u,'evolution',e,'Synthetic exception',current_date+30,whatnext_private.privacy_review_fingerprint('evolution',e),null)
             or not whatnext_private.admin_privacy_review_decide(v,u,'evolution',e2,'Synthetic exception',current_date+30,whatnext_private.privacy_review_fingerprint('evolution',e2),null)
             then raise exception 'review decision failed'; end if;
+          if (select disposition from whatnext_private.privacy_review_decisions where item_id=e)<>'erase'
+             or (select disposition from whatnext_private.privacy_review_decisions where item_id=e2)<>'retain'
+             then raise exception 'final decisions did not retain the reviewed outcomes'; end if;
           if not whatnext_private.admin_set_retention_hold(v,d,'accounting',true,'Synthetic accounting hold',current_date+30)
             then raise exception 'hold creation failed'; end if;
           update whatnext_private.retention_holds set review_date=current_date-1 where discovery_id=d and released_at is null;
@@ -156,6 +190,10 @@ class BetaPostgresTests(unittest.TestCase):
         denied=self.sql("set role authenticated; select whatnext_private.admin_privacy_case_candidates(gen_random_uuid(),null,null)",check=False)
         self.assertNotEqual(denied.returncode,0)
         denied=self.sql('set role service_role; select * from whatnext_private.privacy_erasure_review_items',check=False)
+        self.assertNotEqual(denied.returncode,0)
+        denied=self.sql("set role authenticated; select whatnext_private.admin_privacy_review_text(gen_random_uuid(),'case',gen_random_uuid())",check=False)
+        self.assertNotEqual(denied.returncode,0)
+        denied=self.sql('set role service_role; select * from whatnext_private.privacy_review_text_actions',check=False)
         self.assertNotEqual(denied.returncode,0)
 
     def test_http_global_rate_limit_and_privileges(self):

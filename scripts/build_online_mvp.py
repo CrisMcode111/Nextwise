@@ -7,7 +7,7 @@ import build_vercel_demo as base
 ROOT=Path(__file__).resolve().parents[1]
 EXPECTED=base.EXPECTED | {'lib/online.py','lib/github_ingestion.py','lib/beta_auth.py','lib/beta_identity.py',
                           'lib/beta_ledger.py','lib/beta_workflow.py','lib/beta_cookies.py','lib/beta_http.py',
-                          'public/bootstrap.js','public/translations.js','public/admin.html','public/admin.js',
+                          'public/bootstrap.js','public/translations.js','public/admin.html','public/admin.js','public/privacy_review.js',
                           'public/legal.html','public/legal.js','requirements.txt'}
 
 
@@ -44,6 +44,8 @@ def build(output=ROOT/'.nextwise-online-mvp'):
                         {'source':'/api/admin/erase-account','destination':'/api/index?route=admin_erase_account'},
                         {'source':'/api/admin/privacy-review','destination':'/api/index?route=admin_privacy_review'},
                         {'source':'/api/admin/privacy-decide','destination':'/api/index?route=admin_privacy_decide'},
+                        {'source':'/api/admin/privacy-text','destination':'/api/index?route=admin_privacy_text'},
+                        {'source':'/api/admin/privacy-apply-text','destination':'/api/index?route=admin_privacy_apply_text'},
                         {'source':'/api/admin/retention-hold','destination':'/api/index?route=admin_retention_hold'},
                         {'source':'/api/admin/retention-holds','destination':'/api/index?route=admin_retention_holds'},
                         {'source':'/api/admin/prepare-auth-deletion','destination':'/api/index?route=admin_prepare_auth_deletion'},
@@ -78,6 +80,7 @@ def build(output=ROOT/'.nextwise-online-mvp'):
         'public/translations.js':(ROOT/'deploy/vercel_demo/translations.js').read_bytes(),
         'public/admin.html':(ROOT/'deploy/vercel_demo/admin.html').read_bytes(),
         'public/admin.js':(ROOT/'deploy/vercel_demo/admin.js').read_bytes(),
+        'public/privacy_review.js':(ROOT/'deploy/vercel_demo/privacy_review.js').read_bytes(),
         'public/legal.html':(ROOT/'deploy/vercel_demo/legal.html').read_bytes(),
         'public/legal.js':(ROOT/'deploy/vercel_demo/legal.js').read_bytes(),
         'public/index.html':(ROOT/'deploy/vercel_demo/online.html').read_bytes(),

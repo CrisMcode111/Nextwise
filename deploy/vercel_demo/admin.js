@@ -94,6 +94,7 @@
     french[`A user submitted the structured signal ${code}. Review is required; this is not a confirmed defect.`]=
       `Un utilisateur a transmis le signal structuré « ${label} ». Un examen est nécessaire ; ce n’est pas un défaut confirmé.`;
   }
+  Object.assign(french,window.NextwisePrivacy.translations);
   // Audit action codes are stable identifiers; show readable labels without altering stored records.
   const auditActions={
     discovery_shutdown:['Discovery stopped','Recherche arrêtée'], limits_updated:['Limits updated','Limites modifiées'],
@@ -105,7 +106,8 @@
     auth_deletion_prepared:['Auth deletion prepared','Suppression Auth préparée'], billing_observation_recorded:['Billing observation recorded','Relevé de facturation enregistré'],
     evolution_related_cases_updated:['Related cases updated','Dossiers associés modifiés'],
     privacy_review_retention_decided:['Privacy retention reviewed','Conservation examinée pour la confidentialité'],
-    retention_hold_added:['Retention hold added','Mesure de conservation ajoutée'], retention_hold_released:['Retention hold released','Mesure de conservation levée']
+    retention_hold_added:['Retention hold added','Mesure de conservation ajoutée'], retention_hold_released:['Retention hold released','Mesure de conservation levée'],
+    privacy_review_text_changed:['Shared text reviewed','Texte partagé examiné'], privacy_review_text_finalized:['Shared text decision finalized','Décision sur le texte partagé finalisée']
   };
   const auditAction=code=>auditActions[code] ? auditActions[code][fr?1:0]+' ('+code+')' : code;
   const tr=text=>fr?(french[text]||text):text;
@@ -327,27 +329,7 @@
       add('h2','Account application data erasure',overview);
       add('p','After verifying the request, revoke access and remove application feedback and recommendation metadata in batches. Usage and audit records remain for quota and accounting. Authentication-provider data, browser-local data and investigation text require separate review.',overview);
       const eraseUser=document.createElement('input');eraseUser.maxLength=36;add('label','User ID',overview).append(eraseUser);
-      add('h3','Privacy review',overview);
-      add('p','Review each referenced case or evolution before recording a justified retention decision. An optional excerpt is disclosed to this account only.',overview);
-      const reviewArea=add('div','',overview),reviewLoad=add('button','Load privacy review',overview);reviewLoad.type='button';reviewLoad.className='button quiet';let reviewCursor=null,reviewIdentity=null;
-      reviewLoad.onclick=async()=>{reviewLoad.disabled=true;reviewArea.replaceChildren();try{
-        if(reviewIdentity!==eraseUser.value){reviewCursor=null;reviewIdentity=eraseUser.value;}
-        const response=await fetch('/api/admin/privacy-review',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({user_id:eraseUser.value,after_time:reviewCursor?.after_time||null,after_user:reviewCursor?.after_user||null})});
-        if(!response.ok)throw Error();const result=await response.json();if(!Array.isArray(result.items))throw Error();
-        for(const entry of result.items){const section=add('section','',reviewArea);add('p',tr(entry.kind==='case'?'Investigation case':'Evolution record')+' '+entry.item_id+' — '+tr(entry.status==='retained'?'Retained after review':'Review pending'),section);
-          const rationale=document.createElement('textarea');rationale.maxLength=2000;add('label','Retention justification',section).append(rationale);
-          const date=document.createElement('input');date.type='date';add('label','Review date',section).append(date);
-          const excerpt=document.createElement('textarea');excerpt.maxLength=4000;add('label','Approved excerpt (optional)',section).append(excerpt);
-          const decide=add('button','Record retention decision',section);decide.type='button';decide.onclick=async()=>{decide.disabled=true;try{
-            if(eraseUser.value!==reviewIdentity)throw Error();
-            const saved=await fetch('/api/admin/privacy-decide',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({user_id:reviewIdentity,kind:entry.kind,id:entry.item_id,rationale:rationale.value,review_date:date.value,fingerprint:entry.fingerprint,excerpt:excerpt.value||null})});
-            if(!saved.ok)throw Error();await reviewLoad.onclick();
-          }catch(_){status.textContent=tr('Privacy review could not be loaded or recorded.');decide.disabled=false;}};
-        }
-        if(result.next){const next=add('button','Next page',reviewArea);next.type='button';next.onclick=()=>{reviewCursor=result.next;return reviewLoad.onclick();};}
-      }catch(_){status.textContent=tr('Privacy review could not be loaded or recorded.');}finally{reviewLoad.disabled=false;}};
+      window.NextwisePrivacy.mount({overview,eraseUser,add,tr,status});
       const erase=add('button','Erase account application data',overview);erase.type='button';erase.className='button quiet';
       erase.onclick=async()=>{if(!window.confirm(tr('Revoke this account and permanently erase its application data?')))return;erase.disabled=true;try{
         const response=await fetch('/api/admin/erase-account',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:eraseUser.value})});

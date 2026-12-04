@@ -1,5 +1,6 @@
 'use strict';
-const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs');
+const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs'),path=require('node:path');
+const adminSource=fs.readFileSync(path.join(path.dirname(process.argv[2]),'privacy_review.js'),'utf8')+'\n'+fs.readFileSync(process.argv[2],'utf8');
 function node(){return {textContent:'',children:[],append(x){this.children.push(x);},replaceChildren(){this.children=[];},get valueAsNumber(){return Number(this.value);}};}
 const elements={'#admin-status':node(),'#admin-overview':node(),'#admin-refresh':node(),'#admin-shutdown':node()};
 const document={querySelector:s=>elements[s],createElement:()=>node()};
@@ -7,7 +8,7 @@ const payload={settings:{quota_timezone:'<untrusted>',discovery_enabled:true,ver
   feedback:{feasibility:{responses:0,eligible:1,missing:1}},open_investigations:0};
 let calls=[];
 const fetch=async (url,options)=>{calls.push(url);assert.equal(options.method,'POST');return {ok:true,json:async()=>url==='/api/admin/users-page'?{users:[{user_id:'fixture-id',status:'admitted'}]}:payload};};
-vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{document,fetch,window:{confirm:()=>true}});
+vm.runInNewContext(adminSource,{document,fetch,window:{confirm:()=>true}});
 setImmediate(async()=>{
   assert.deepEqual(calls,['/api/admin/overview']);assert.equal(elements['#admin-status'].textContent,'Overview updated.');
   const text=elements['#admin-overview'].children.map(n=>n.textContent).join('\n');
@@ -23,7 +24,7 @@ setImmediate(async()=>{
   const suspend=line.children.find(c=>c.textContent==='Suspend');await suspend.onclick();
   assert.deepEqual(calls.slice(-2),['/api/admin/user-state','/api/admin/overview']);
   const french={'#admin-status':node(),'#admin-overview':node(),'#admin-refresh':node(),'#admin-shutdown':node()};
-  vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{document:{querySelector:s=>french[s],createElement:()=>node()},
+  vm.runInNewContext(adminSource,{document:{querySelector:s=>french[s],createElement:()=>node()},
     fetch,window:{NEXTWISE_LANGUAGE:'fr',confirm:()=>true}});
   setImmediate(()=>{const body=french['#admin-overview'].children.map(n=>n.textContent).join('\n');
     assert.match(body,/0 réponses \/ 1 admissibles ; 1 manquantes/);

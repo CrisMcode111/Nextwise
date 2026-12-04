@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     fixed_workspace_messages=sorted(set(re.findall(r"tr\('([^']*)'\)",(bundle/'public/demo.js').read_text(encoding='utf-8'))))
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
+        privacy_request=None
         discovery_languages=[]
         user=USER
         repository_failure=False
@@ -56,6 +57,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
+            elif self.path=='/api/admin/privacy-review': value={'items':[{'id':USER,'item_id':USER,'kind':'case','status':'pending','fingerprint':'a'*64}],'next':None}
+            elif self.path=='/api/admin/privacy-text': value={'fields':{'observation':'PRIVATE_FRAGMENT and other evidence','hypothesis':None,'resolution':None},'fingerprint':'a'*64}
+            elif self.path=='/api/admin/privacy-apply-text': Handler.privacy_request=json.loads(body);value={'updated':True}
             elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
             elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1,'quota_month_model_usage':{'responses_recorded':1,'input_tokens_reported':120,'output_tokens_reported':40,'cached_input_tokens_reported':None,'missing_input_reports':0,'missing_output_reports':0,'missing_cached_reports':1}}
             elif self.path=='/api/admin/billing-record': Handler.billing_request=json.loads(body);value={'recorded':True}
@@ -122,6 +126,33 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                     else: raise AssertionError((language,route,expected,browser.evaluate("document.querySelector('#admin-status').textContent")))
             finally:
                 browser.evaluate("window.fetch=window.originalTestFetch; delete window.failedTestRoute")
+        def verify_privacy_text(language):
+            fr=language=='fr'
+            load='Charger l’examen de confidentialité' if fr else 'Load privacy review'
+            inspect='Examiner le texte partagé' if fr else 'Inspect shared text'
+            redact='Caviarder le fragment' if fr else 'Redact fragment'
+            fragment='Fragment exact' if fr else 'Exact fragment'
+            reason='Motif de la modification' if fr else 'Reason for change'
+            user_label='Identifiant utilisateur' if fr else 'User ID'
+            # Select the erasure account input, not the separate export or hold inputs.
+            browser.evaluate("window.confirm=()=>true;[...document.querySelectorAll('#admin-overview label')].filter(x=>x.firstChild?.textContent===%s).at(-1).querySelector('input').value=%s;[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%(json.dumps(user_label,ensure_ascii=False),json.dumps(USER),json.dumps(load,ensure_ascii=False)))
+            for _ in range(50):
+                if browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent===%s)"%json.dumps(inspect,ensure_ascii=False)):break
+                time.sleep(.1)
+            else: raise AssertionError('privacy review did not load')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%json.dumps(inspect,ensure_ascii=False))
+            for _ in range(50):
+                if browser.evaluate("[...document.querySelectorAll('#admin-overview pre')].some(x=>x.textContent==='PRIVATE_FRAGMENT and other evidence')"):break
+                time.sleep(.1)
+            else: raise AssertionError('review text was not displayed unchanged')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview label')].find(x=>x.firstChild?.textContent===%s).querySelector('textarea').value='PRIVATE_FRAGMENT';[...document.querySelectorAll('#admin-overview label')].find(x=>x.firstChild?.textContent===%s).querySelector('textarea').value='Synthetic review';[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%(json.dumps(fragment,ensure_ascii=False),json.dumps(reason,ensure_ascii=False),json.dumps(redact,ensure_ascii=False)))
+            for _ in range(50):
+                if Handler.privacy_request and Handler.privacy_request['action']=='redact':break
+                time.sleep(.1)
+            else: raise AssertionError('review action not sent')
+            assert Handler.privacy_request['fragment']=='PRIVATE_FRAGMENT' and Handler.privacy_request['user_id']==USER
+            Handler.privacy_request=None
+
         def verify_admin_statuses(language):
             scenarios=[
                 ('/api/admin/erase-account','Erase account application data','Supprimer les données applicatives du compte',
@@ -394,6 +425,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         verify_admin_mutation_errors('fr')
         verify_admin_errors('fr')
         verify_admin_statuses('fr')
+        verify_privacy_text('fr')
         browser.evaluate("document.querySelector('#language-select').value='en'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:
@@ -416,6 +448,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         verify_admin_mutation_errors('en')
         verify_admin_errors('en')
         verify_admin_statuses('en')
+        verify_privacy_text('en')
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/'%server.server_port})
         for _ in range(100):
             if browser.evaluate("document.querySelector('#discover')?.onclick && document.documentElement.lang==='en'"):break

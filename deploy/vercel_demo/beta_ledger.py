@@ -50,6 +50,15 @@ class Ledger:
                           (actor,values['user_id'],values['kind'],values['id'],values['rationale'],
                            values['review_date'],values['fingerprint'],values['excerpt']))[0]
 
+    def admin_privacy_review_text(self, values):
+        return self._call('select whatnext_private.admin_privacy_review_text(%s,%s,%s)',
+                          (values['user_id'],values['kind'],values['id']))[0]
+
+    def admin_privacy_apply_text(self, actor, values):
+        return self._call('select whatnext_private.admin_privacy_apply_text(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['user_id'],values['kind'],values['id'],values['action'],values['field'],
+                           values['fragment'],values['rationale'],values['fingerprint']))[0]
+
     def admin_set_retention_hold(self, actor, values):
         return self._call('select whatnext_private.admin_set_retention_hold(%s,%s,%s,%s,%s,%s)',
                           (actor,values['discovery_id'],values['category'],values['active'],values['rationale'],values['review_date']))[0]

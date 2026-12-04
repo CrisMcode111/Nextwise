@@ -23,6 +23,7 @@ const fileErrors=new Set(collect(project,String.raw`new Error\(`+literal));
 for(const message of fileErrors)
   assert(Object.hasOwn(workspaceFr,message),`file error translation: ${message}`);
 const adminContext={window:{NEXTWISE_LANGUAGE:'fr'},document:{querySelector:()=>null}};
+vm.runInNewContext(read('privacy_review.js'),adminContext);
 const admin=read('admin.js').replace('  const tr=text=>',
   '  window.__inventory={french,auditActions}; return;\n  const tr=text=>');
 vm.runInNewContext(admin,adminContext);
@@ -30,6 +31,8 @@ const {french,auditActions}=adminContext.window.__inventory;
 const adminMessages=new Set([
   ...collect(read('admin.js'),String.raw`\btr\(`+literal),
   ...collect(read('admin.js'),String.raw`\b(?:add|row)\([^,]+,\s*`+literal),
+  ...collect(read('privacy_review.js'),String.raw`\btr\(`+literal),
+  ...collect(read('privacy_review.js'),String.raw`\b(?:add|row)\([^,]+,\s*`+literal),
 ]);
 // Labels passed through loops are not literal arguments to row()/add().
 const tupleLists=[...read('admin.js').matchAll(/for\(const \[label,key(?:,max)?\] of (\[(?:\[[^\]]+\],?|\s)+\])\)/g)];

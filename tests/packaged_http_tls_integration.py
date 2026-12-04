@@ -458,8 +458,38 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(post('admin_erase_account',erase),(200,{'status':'pending_review','removed':0}))
             review={'user_id':target,'after_time':None,'after_user':None}
             self.assertEqual(post('admin_privacy_review',review,'fixture-other')[0],403)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.investigation_cases set observation=observation||' REQUEST_PRIVATE_FRAGMENT OTHER_SUBJECT_EVIDENCE' where id=%s",(quote_case['id'],))
+                conn.execute("update whatnext_private.investigation_cases set observation=observation||' ERASE_PRIVATE_FRAGMENT OTHER_SUBJECT_EVIDENCE' where id=%s",(metadata_case['id'],))
             code,page=post('admin_privacy_review',review);self.assertEqual(code,200)
             self.assertGreater(len(page['items']),0);self.assertIsNone(page['next'])
+            item=next(item for item in page['items'] if item['kind']=='case' and item['item_id']==quote_case['id'])
+            inspect={'user_id':target,'kind':'case','id':item['item_id']}
+            self.assertEqual(post('admin_privacy_text',inspect,'fixture-other')[0],403)
+            code,content=post('admin_privacy_text',inspect);self.assertEqual(code,200)
+            change={**inspect,'action':'redact','field':'observation','fragment':'REQUEST_PRIVATE_FRAGMENT',
+                    'rationale':'Synthetic subject-specific review','fingerprint':content['fingerprint']}
+            self.assertEqual(post('admin_privacy_apply_text',change,'fixture-other')[0],403)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(lambda _:post('admin_privacy_apply_text',change),range(2)))
+            self.assertEqual(sorted(status for status,_ in outcomes),[200,409])
+            self.assertEqual(post('admin_privacy_apply_text',change)[0],409)
+            code,content=post('admin_privacy_text',inspect);self.assertEqual(code,200)
+            self.assertNotIn('REQUEST_PRIVATE_FRAGMENT',content['fields']['observation'])
+            self.assertIn('OTHER_SUBJECT_EVIDENCE',content['fields']['observation'])
+            self.assertEqual(len(content['actions']),1);self.assertEqual(content['actions'][0]['action'],'redact')
+            self.assertNotIn('REQUEST_PRIVATE_FRAGMENT',json.dumps(content['actions']))
+            other_item=next(item for item in page['items'] if item['kind']=='case' and item['item_id']==metadata_case['id'])
+            inspect_erase={'user_id':target,'kind':'case','id':other_item['item_id']}
+            code,content=post('admin_privacy_text',inspect_erase);self.assertEqual(code,200)
+            erase_text={**inspect_erase,'action':'erase','field':'observation','fragment':'ERASE_PRIVATE_FRAGMENT',
+                        'rationale':'Synthetic subject-specific erasure','fingerprint':content['fingerprint']}
+            self.assertEqual(post('admin_privacy_apply_text',erase_text),(200,{'updated':True}))
+            code,content=post('admin_privacy_text',inspect_erase);self.assertEqual(code,200)
+            self.assertNotIn('ERASE_PRIVATE_FRAGMENT',content['fields']['observation'])
+            self.assertIn('OTHER_SUBJECT_EVIDENCE',content['fields']['observation'])
+            self.assertEqual(post('admin_erase_account',erase),(200,{'status':'pending_review','removed':0}))
+            code,page=post('admin_privacy_review',review);self.assertEqual(code,200)
             for item in page['items']:
                 decision={'user_id':target,'kind':item['kind'],'id':item['item_id'],'rationale':'Synthetic justified retention',
                           'review_date':'2099-12-31','fingerprint':item['fingerprint'],'excerpt':None}
@@ -467,7 +497,10 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(post('admin_privacy_decide',decision),(200,{'recorded':True}))
             request_review_export={'user_id':target,'kind':'privacy_review','after_time':None,'after_user':None}
             code,review_export=post('admin_account_export',request_review_export);self.assertEqual(code,200)
-            self.assertTrue(all(item['status']=='justified_omission' and item['excerpt'] is None for item in review_export['records']))
+            self.assertTrue(all(item['excerpt'] is None for item in review_export['records']))
+            self.assertEqual(next(item['status'] for item in review_export['records'] if item['item_id']==quote_case['id']),'reviewed_redaction')
+            self.assertEqual(next(item['status'] for item in review_export['records'] if item['item_id']==metadata_case['id']),'reviewed_erasure')
+            self.assertTrue(all(item['status']=='justified_omission' for item in review_export['records'] if item['item_id'] not in (quote_case['id'],metadata_case['id'])))
             self.assertEqual(post('admin_account_export',{**request_review_export,'user_id':self.other})[1]['records'],[])
             hold={'discovery_id':target_discovery,'category':'accounting','active':True,'rationale':'Synthetic hold','review_date':'2099-12-31'}
             self.assertEqual(post('admin_retention_hold',hold,'fixture-other')[0],403)
