@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+The packaged Chrome test now changes between two synthetic authenticated accounts in one browser profile and back, checking separate local workspaces, restoration of the first account's project and zero discovery calls. It passed. This checks displayed workspace isolation, not encryption against browser-profile access; complete deletion/export and cross-feature acceptance remain open. No real account, production service or paid provider was used. Matrix counts remain 29 satisfied, 8 incomplete and 8 externally blocked.
+
 An automated fixed-copy inventory now checks 43 bootstrap keys, 121 workspace strings, 8 file errors, 115 administrative strings and 15 audit-action labels against the English/French resources. `pytest -q tests/test_beta_i18n_inventory.py` passed. This does not cover all runtime conditional values or complete user flows; the bilingual criterion remains open and matrix counts remain 29 satisfied, 8 incomplete and 8 externally blocked. No external service or production setting was used.
 
 The packaged HTTP/TLS test passed after adding rejection of a second active discovery and a clarification continuation whose original quota day and month were aged in disposable PostgreSQL. `CONTROLLED_BETA_QUOTA_ACCEPTANCE.md` maps the full section 24 quota and execution list to packaged, workflow and real disposable PostgreSQL checks, including explicit limits of fixed-instant DST tests and injected outages. The local quota acceptance row is satisfied; hosted and financial gates remain separate. Matrix: 29 satisfied, 8 incomplete, 8 externally blocked. No paid calls, production changes or activation occurred.

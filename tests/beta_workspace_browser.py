@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
         discovery_languages=[]
+        user=USER
         repository_failure=False
         legal_available=False
         admitted=True
@@ -41,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             length=int(self.headers.get('Content-Length','0'));body=self.rfile.read(length)
             code=200
             if self.path=='/api/admission':
-                if self.admitted:value={'user_id':USER,'status':self.admission_status}
+                if self.admitted:value={'user_id':self.user,'status':self.admission_status}
                 else:code=401;value={'message':'Authentication is unavailable.'}
             elif self.path=='/api/feedback': value={'accepted':True}
             elif self.path=='/api/admin/overview': value={'settings':{'discovery_enabled':True,'registration_enabled':False,
@@ -483,6 +484,30 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             else: raise AssertionError((language,'sign-in error missing'))
         assert len(Handler.discovery_languages)==before_demo
         Handler.admitted=True;Handler.admission_status='admitted'
+        # A real account change in the same browser profile must load the
+        # second account's storage, and switching back must restore the first.
+        other_user='22222222-2222-4222-8222-222222222222'
+        browser.evaluate("localStorage.removeItem('nextwise.online.workspace.v2');localStorage.removeItem('nextwise.online.project.v1');let x=JSON.parse(localStorage.getItem('nextwise.online.workspace.v2.user.%s'));x.projects[0].description='PRIVATE_ACCOUNT_A_FIXTURE';localStorage.setItem('nextwise.online.workspace.v2.user.%s',JSON.stringify(x));localStorage.removeItem('nextwise.online.workspace.v2.user.%s')"%(USER,USER,other_user))
+        Handler.user=other_user
+        browser.evaluate("location.reload()")
+        for _ in range(100):
+            try:
+                if browser.evaluate("window.NEXTWISE_WORKSPACE_KEY==='nextwise.online.workspace.v2.user.%s' && document.querySelector('#discover')?.onclick != null"%other_user):break
+            except RuntimeError:pass
+            time.sleep(.1)
+        else: raise AssertionError('second account workspace not opened')
+        assert browser.evaluate("!document.body.textContent.includes('PRIVATE_ACCOUNT_A_FIXTURE') && document.querySelector('#project-text').value!== 'PRIVATE_ACCOUNT_A_FIXTURE'")
+        browser.evaluate("document.querySelector('#project-text').value='PRIVATE_ACCOUNT_B_FIXTURE';document.querySelector('#project-text').dispatchEvent(new Event('input'))")
+        Handler.user=USER
+        browser.evaluate("location.reload()")
+        for _ in range(100):
+            try:
+                if browser.evaluate("window.NEXTWISE_WORKSPACE_KEY==='nextwise.online.workspace.v2.user.%s' && document.querySelector('#project-text').value==='PRIVATE_ACCOUNT_A_FIXTURE'"%USER):break
+            except RuntimeError:pass
+            time.sleep(.1)
+        else: raise AssertionError('first account workspace not restored')
+        assert browser.evaluate("!document.body.textContent.includes('PRIVATE_ACCOUNT_B_FIXTURE') && JSON.parse(localStorage.getItem('nextwise.online.workspace.v2.user.%s')).projects[0].description==='PRIVATE_ACCOUNT_B_FIXTURE'"%other_user)
+        assert len(Handler.discovery_languages)==before_demo
         legacy={'project':'A synthetic historical scheduling project.',
                 'choices':{'A synthetic historical scheduling project.\nhttps://example.com/no-title':'remember'},
                 'history':[{'innovation':'Publication date: not verified.','source_url':'https://example.com/legacy','decision':'dismiss'},
