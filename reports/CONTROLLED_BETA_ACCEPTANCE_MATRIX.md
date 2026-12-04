@@ -4,7 +4,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 
 ## Numerical status
 
-45 tracked rows: **27 satisfied, 10 incomplete, 8 externally blocked**. These are row counts, not a release-readiness score; overlapping criteria and external gates remain separate.
+45 tracked rows: **28 satisfied, 9 incomplete, 8 externally blocked**. These are row counts, not a release-readiness score; overlapping criteria and external gates remain separate.
 
 ## Investigation and Evolution Memory
 
@@ -61,7 +61,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 | Reliable monetary reservation and strict cap where defensible | Externally blocked | Requires binding account-specific pricing and complete charge bounds, including provider behavior and terms. Request limits are not a monetary cap. |
 | Automatic provider-invoice reconciliation and Tavily actual consumption | Externally blocked | Requires approved account access, billing data and attribution/period semantics. Do not equate manual observations with independently verified invoices. |
 | Dedicated credentials, owner financial acceptance and provider settings | Externally blocked | Must be configured and verified in authorized external environment; paid discovery remains disabled. |
-| Financial abuse/failure matrix and provider-call rejection boundaries | Failed | The owner approved `docs/CONTROLLED_BETA_FINANCIAL_ACCEPTANCE_ADDENDUM.md` on 4 December 2026: pre-execution rejection requires zero calls; mid-execution denial requires no subsequent calls and conservative accounting of prior consumption. `CONTROLLED_BETA_FINANCIAL_FAILURE_MATRIX.md` maps existing tests. Packaged HTTP/TLS tests cover shutdown after planning, injected reservation outage before execution and injected search-allowance outage after planning, checking calls and durable accounting. Remaining integrated failure combinations must still be verified; financial exposure acceptance and provider configuration are separate external gates. |
+| Financial abuse/failure matrix and provider-call rejection boundaries | Satisfied | `CONTROLLED_BETA_FINANCIAL_FAILURE_MATRIX.md` maps offline workflow, disposable PostgreSQL and packaged HTTP/TLS evidence to the owner-approved addendum. Packaged tests exercise shutdown, injected storage failures, accounting rejection, provider timeout and assessment denial, verifying no subsequent calls and uncertain ledger usage; pre-execution rejection tests verify zero calls. These are synthetic local tests, not hosted-provider or invoice verification. The broader integrated quota row and external financial exposure and provider gates remain separate. |
 
 ## Integrated acceptance and release gates
 
