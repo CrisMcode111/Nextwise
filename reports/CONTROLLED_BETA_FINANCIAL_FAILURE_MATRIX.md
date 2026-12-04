@@ -7,7 +7,7 @@ This is local verification with synthetic identities, disposable PostgreSQL and 
 | Invalid project, language, identity, idempotency key or digest configuration | `test_pre_execution_rejections_make_no_paid_calls` | Zero calls. |
 | Identity, reconciliation, admission, reservation, claim or first-stage storage outage | Same test | Zero calls; no in-memory fallback. |
 | Waiting, suspended or revoked admission | Same test; admission and identity suites | Zero calls. |
-| Disabled, shutdown, exhausted quota, active request, duplicate or conflicting idempotency | Same test and PostgreSQL reservation suite | Zero calls for a rejected new execution. |
+| Disabled, shutdown, exhausted quota, active request, duplicate or conflicting idempotency | Same test and PostgreSQL reservation suite; packaged HTTP/TLS checks independently exercise shutdown and individual daily exhaustion, including no reservation | Zero calls for a rejected new execution. |
 | Invalid, rejected or unavailable clarification continuation | Same test; PostgreSQL clarification suite | Zero calls for that continuation. |
 | Denied or unavailable planning allowance | Same test | Zero calls. |
 | Denied or unavailable search or assessment allowance after earlier work | `test_later_stage_rejection_makes_no_further_paid_calls`; PostgreSQL shutdown test | No call to the denied stage or later stage. Prior calls may already have incurred charges. |

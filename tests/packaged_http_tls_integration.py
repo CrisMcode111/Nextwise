@@ -522,6 +522,19 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select confirmed_cost_microusd,estimated_cost_microusd from whatnext_private.discoveries where id=%s',(result['discovery_id'],)).fetchone(),(None,None))
                 conn.execute("update whatnext_private.beta_users set status='admitted',auth_user_id=user_id where user_id=%s",(self.other,))
                 conn.execute('update whatnext_private.beta_settings set user_daily=100,user_monthly=100,global_daily=100,global_monthly=100')
+            # Exercise the actual packaged request path at the individual daily boundary.
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                count=conn.execute("select count(*) from whatnext_private.discoveries where user_id=%s and quota_day=(clock_timestamp() at time zone 'Europe/Paris')::date",(self.other,)).fetchone()[0]
+                conn.execute("insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),(clock_timestamp() at time zone 'Europe/Paris')::date,date_trunc('month',clock_timestamp() at time zone 'Europe/Paris')::date,'quota-fixture','en','completed')",(self.other,))
+                conn.execute('update whatnext_private.beta_settings set user_daily=%s',(count+1,))
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            quota_request={'project':'Synthetic scheduling quota boundary test.','idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,denied=post('discover',quota_request,'fixture-other')
+            self.assertEqual((code,denied['reason']),(429,'quota_exhausted'))
+            self.assertEqual(len(calls),before)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(quota_request['idempotency_key'],)).fetchone()[0],0)
+                conn.execute('update whatnext_private.beta_settings set user_daily=100')
             guarded={'project':'SYNTHETIC_GUARD clinic planning test project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,blocked=post('discover',guarded,'fixture-other')
             self.assertEqual((code,blocked['reason']),(422,'search_query_blocked'))
@@ -580,6 +593,13 @@ class PackagedHTTPTests(unittest.TestCase):
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='discovery_shutdown'",(self.user,)).fetchone()[0],1)
                 self.assertFalse(conn.execute('select discovery_enabled from whatnext_private.beta_settings').fetchone()[0])
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            shutdown_request={'project':'Synthetic scheduling shutdown boundary test.','idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,denied=post('discover',shutdown_request,'fixture-other')
+            self.assertEqual(code,503);self.assertEqual(len(calls),before)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(shutdown_request['idempotency_key'],)).fetchone()[0],0)
+
 
 
 if __name__=='__main__': unittest.main(verbosity=2)

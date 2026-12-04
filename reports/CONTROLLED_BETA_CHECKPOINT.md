@@ -2,6 +2,9 @@
 
 ## Current continuation (supersedes historical status below)
 
+The packaged HTTP/TLS integration now verifies that an exhausted individual daily quota and emergency shutdown reject new discovery without a provider call or reservation. It passed against disposable PostgreSQL and simulated providers; the first attempt exposed an empty test fixture, which was corrected. The numerical matrix remains 26 satisfied, 11 incomplete and 8 externally blocked. No external provider or production system was used.
+
+
 Owner audit history now displays readable English/French labels for known administrative actions while retaining their stable codes; unknown codes remain visible. Packaged Chrome verification passed for both languages. An earlier run failed to find a downloaded local workspace file, and a subsequent run passed; this intermittent browser-test failure remains worth monitoring. Complete bilingual acceptance and the other incomplete matrix rows remain open. No activation, provider call or production change occurred.
 
 
