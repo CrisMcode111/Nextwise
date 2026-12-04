@@ -2,6 +2,8 @@
 
 ## Current continuation (supersedes historical status below)
 
+On 4 December 2026 the owner approved the financial acceptance clarification recorded in `docs/CONTROLLED_BETA_FINANCIAL_ACCEPTANCE_ADDENDUM.md`: zero provider calls before execution when rejected, zero subsequent calls after a mid-execution denial, and conservative accounting of prior actual or uncertain consumption. This is not financial-exposure acceptance or activation approval. The packaged HTTP/TLS integration passed with disposable PostgreSQL and simulated providers after adding shutdown between planning and search; it verified one planning call, no search or assessment, and an uncertain ledger entry. Remaining integrated combinations and external financial gates remain open. The matrix remains 27 satisfied, 10 incomplete and 8 externally blocked.
+
 The complete 15-test disposable PostgreSQL suite passed after adding fixed-instant Europe/Paris checks for both DST transitions, the repeated autumn hour, local midnight and month rollover. This verifies database time-zone conversion and the existing current-period attribution tests; it does not simulate a reservation exactly at a future transition. The integrated quota row remains incomplete and the financial wording conflict remains unresolved. No production data or provider was used.
 
 A draft privacy-request runbook now covers verified identity mapping, per-section export pagination, shared case review, protected delivery, temporary-copy disposal and backup restoration. It does not choose an identity method, delivery service, retention schedule or disclosure rules on the owner's behalf; approval and operational testing remain necessary, so the associated matrix row remains incomplete. No real request or deletion was performed.

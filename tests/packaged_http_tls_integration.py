@@ -64,6 +64,11 @@ class PackagedHTTPTests(unittest.TestCase):
             if schema is api.online.PLAN:
                 queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
                 value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
+                if 'SYNTHETIC_STAGE_SHUTDOWN' in body['input']:
+                    # The first simulated provider call has begun; shutdown must
+                    # stop the next stage without erasing its uncertain usage.
+                    with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                        conn.execute('update whatnext_private.beta_settings set discovery_enabled=false')
                 if 'SYNTHETIC_CLARIFICATION' in body['input'] and 'User clarification, if supplied: null' in body['input']:
                     value={'understanding':'Synthetic project','clarifications':['Which scheduling constraint matters?'],'queries':[]}
             else:
@@ -535,6 +540,12 @@ class PackagedHTTPTests(unittest.TestCase):
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(quota_request['idempotency_key'],)).fetchone()[0],0)
                 conn.execute('update whatnext_private.beta_settings set user_daily=100')
+            interrupted={'project':'SYNTHETIC_STAGE_SHUTDOWN clinic planning test project.','idempotency_key':str(uuid.uuid4())}
+            before=len(calls);code,_=post('discover',interrupted,'fixture-other')
+            self.assertEqual(code,503);self.assertEqual(calls[before:],['model'])
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,interrupted['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
+                conn.execute('update whatnext_private.beta_settings set discovery_enabled=true')
             guarded={'project':'SYNTHETIC_GUARD clinic planning test project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,blocked=post('discover',guarded,'fixture-other')
             self.assertEqual((code,blocked['reason']),(422,'search_query_blocked'))
