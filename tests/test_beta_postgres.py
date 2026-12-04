@@ -94,9 +94,34 @@ class BetaPostgresTests(unittest.TestCase):
           result:=whatnext_private.admin_privacy_case_candidates(v,null,null);
           if jsonb_array_length(result)<>1 or result->0->>'id'<>other_case::text then raise exception 'cross-user candidates'; end if;
           if whatnext_private.admin_privacy_case_candidates(u,clock_timestamp(),null) is not null then raise exception 'invalid cursor'; end if;
+          insert into whatnext_private.case_quotation_refs values(c,d2,1);
+          begin
+            perform whatnext_private.admin_erase_account_batch(v,u);
+            raise exception using message='fixture rollback', errcode='P0002';
+          exception when sqlstate 'P0002' then null;
+          end;
+          if (select erasure_requested_at from whatnext_private.beta_users where user_id=u) is not null
+             or exists(select 1 from whatnext_private.privacy_erasure_reviews where user_id=u)
+             then raise exception 'capture did not roll back'; end if;
+          result:=whatnext_private.admin_erase_account_batch(v,u);
+          if result->>'status'<>'pending_review' then raise exception 'review must block erasure: %',result; end if;
+          if (select count(*) from whatnext_private.privacy_erasure_review_items i
+              join whatnext_private.privacy_erasure_reviews r on r.id=i.review_id where r.user_id=u)<>3
+            or not exists(select 1 from whatnext_private.case_feedback_refs where feedback_id=f)
+            or not exists(select 1 from whatnext_private.case_quotation_refs where case_id=c and discovery_id=d2)
+            or (select erasure_completed_at from whatnext_private.beta_users where user_id=u) is not null
+            then raise exception 'capture or shared evidence was lost'; end if;
+          result:=whatnext_private.admin_erase_account_batch(v,u);
+          if result->>'status'<>'pending_review' then raise exception 'repeat must remain pending'; end if;
+          update whatnext_private.feedback_events set created_at=clock_timestamp()-interval '91 days' where id=f;
+          perform whatnext_private.admin_expire_feedback(v);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f) then
+            raise exception 'retention removed pending review evidence'; end if;
         end $$;
         """)
         denied=self.sql("set role authenticated; select whatnext_private.admin_privacy_case_candidates(gen_random_uuid(),null,null)",check=False)
+        self.assertNotEqual(denied.returncode,0)
+        denied=self.sql('set role service_role; select * from whatnext_private.privacy_erasure_review_items',check=False)
         self.assertNotEqual(denied.returncode,0)
 
     def test_http_global_rate_limit_and_privileges(self):
