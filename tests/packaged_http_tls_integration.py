@@ -603,7 +603,14 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model'])
             continuation={**clarification,'discovery_id':question['discovery_id'],'clarification':'Synthetic staffing constraint'}
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                # Model a continuation that crosses both a quota day and month.
+                # The actual database clock and reservation remain authoritative;
+                # only this disposable fixture's original attribution is aged.
+                conn.execute("update whatnext_private.discoveries set quota_day=(clock_timestamp() at time zone 'Europe/Paris')::date-40,quota_month=date_trunc('month',(clock_timestamp() at time zone 'Europe/Paris')-interval '40 days')::date where id=%s",(question['discovery_id'],))
                 original_period=conn.execute('select quota_day,quota_month from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone()
+            active={**clarification,'idempotency_key':str(uuid.uuid4())}
+            code,blocked_active=post('discover',active,'fixture-other')
+            self.assertEqual((code,blocked_active['reason']),(409,'active'))
             self.assertEqual(post('discover',{**continuation,'project':clarification['project']+' changed'},'fixture-other')[0],409)
             self.assertEqual(post('discover',continuation,'fixture-user')[0],409)
             self.assertEqual(calls[before:],['model'])

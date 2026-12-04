@@ -1,0 +1,17 @@
+# Quota and execution acceptance evidence
+
+This maps the contract's section 24 quota and execution checks to local tests. All identities and providers are synthetic; PostgreSQL is disposable. The owner-approved financial addendum applies. Hosted provider and database configuration and financial-exposure approval remain separate release gates.
+
+| Requirement | Local evidence |
+|---|---|
+| Individual daily/monthly and global daily/monthly limits | `test_quota_day_and_month_attribution`, `test_global_daily_and_monthly_boundaries`; packaged HTTP/TLS daily exhaustion asserts zero provider calls and no reservation. |
+| Concurrent final slot, duplicate and incompatible idempotency | `test_concurrent_admission_reservation_and_permissions` runs simultaneous real PostgreSQL reservations and checks duplicate and conflict outcomes; the packaged and workflow tests check no duplicate paid execution. |
+| One active discovery | Packaged HTTP/TLS test rejects a second discovery while clarification is pending, without another provider call; the database also has an active-discovery uniqueness constraint. |
+| Day/month rollover and Europe/Paris DST | `test_timezone_and_expired_lease` tests real PostgreSQL conversion at both 2026 transitions, the repeated autumn hour, midnight and month boundary. `test_quota_day_and_month_attribution` uses database-clock current periods and prior-period ledger fixtures. The packaged continuation ages its original quota attribution in disposable PostgreSQL and verifies that a continuation preserves it across both a day and month. These tests do not alter the system clock or issue a reservation at an actual transition instant. |
+| Initial clarification, single continuation and attribution | `test_execution_allowances_and_clarification` checks the single-use allowance and bounded stages; packaged HTTP/TLS test executes the clarification and continuation and verifies original attribution. |
+| Repeated, expired, cross-user and changed-project continuation | Packaged HTTP/TLS flow rejects each without further simulated provider calls; expiration retains uncertain consumption. |
+| Pre-execution failure and storage outage | `test_pre_execution_rejections_make_no_paid_calls` enumerates invalid input, admission, reservation, claim and initial-stage failures. Packaged HTTP/TLS injects reservation-adapter failure and verifies no call or reservation. |
+| Failure after possible consumption, timeout, interruption | Packaged HTTP/TLS tests cover simulated provider timeout, accounting failure, search-stage storage outage and assessment denial and verify conservative durable usage. `test_timezone_and_expired_lease` and `test_reconciliation_skips_locked_discovery_and_preserves_usage` cover interrupted and locked records. |
+| Emergency shutdown and provider-call budgets | `test_shutdown_stops_each_provider_stage` and `test_execution_allowances_and_clarification` exercise PostgreSQL stage gates and limits. Packaged HTTP/TLS tests cover shutdown before execution and after planning, preserving uncertain prior usage and making no subsequent calls. |
+
+The zero-call boundary is interpreted according to `docs/CONTROLLED_BETA_FINANCIAL_ACCEPTANCE_ADDENDUM.md`: no calls for pre-execution rejection, and no subsequent calls for a later denial. Tests with injected adapter failures do not establish hosted outage behavior. No tests establish a strict monetary cap or actual provider billing.
