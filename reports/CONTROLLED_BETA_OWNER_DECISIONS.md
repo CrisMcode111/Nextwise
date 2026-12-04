@@ -2,6 +2,12 @@
 
 Status as of 4 December 2026. This is a review and decision proposal, not an instruction to operate on real accounts, a legal determination, or authorization to activate the beta. The original contract and the owner-approved financial addendum remain authoritative. The acceptance matrix contains 29 satisfied, 8 incomplete and 8 separately externally blocked rows. The eight rows below overlap; they are not eight independent release decisions.
 
+## Owner directions received
+
+The owner approved D1 and D2 for implementation and synthetic verification, and the D3 operational principles, in the current work session. D1 uses the provisional 90-day beta baseline, bounded audited cleanup, transactional protection of active quota periods and active or uncertain execution, and documented exceptions with reviewer and review date. Actual legal and accounting schedules remain separately unapproved. D2 calls for structured subject-reference removal and protected request-specific shared-material review with justified redaction and erasure decisions, preserving other subjects' evidence. D3 calls for account-linked identity verification, restricted case handling, recipient-verified secure delivery, disposal and restoration reconciliation; selection and approval of actual operational tools remain external. Actual requests require separate authorization.
+
+D4: no workflow amendment is approved or required at this stage. Engineering should complete contract-compatible query safeguards and verification, and present a concrete necessary change for approval only if one is demonstrated. No real-data processing, paid provider calls, paid infrastructure, production change, deployment, merge or beta activation is authorized. These directions do not themselves establish implementation or acceptance.
+
 ## The eight incomplete criteria
 
 | Criterion | Remaining implementation | Remaining verification | Owner decisions or approvals | External dependencies | Can engineering continue independently? |

@@ -6,7 +6,7 @@ This matrix is a working audit against `docs/CONTROLLED_PUBLIC_BETA_CONTRACT.md`
 
 45 tracked rows: **29 satisfied, 8 incomplete, 8 externally blocked**. These are row counts, not a release-readiness score; overlapping criteria and external gates remain separate.
 
-`CONTROLLED_BETA_OWNER_DECISIONS.md` audits each incomplete row, separates independent implementation and verification from owner decisions and external dependencies, and consolidates proposed decisions D1–D4. The proposals do not authorize real data operations or activation.
+`CONTROLLED_BETA_OWNER_DECISIONS.md` audits each incomplete row, separates independent implementation and verification from owner decisions and external dependencies, and records the owner's D1–D3 implementation directions and D4 constraint. These directions do not authorize real data operations or activation; actual retention schedules and operational tooling remain separate decisions.
 
 ## Investigation and Evolution Memory
 
