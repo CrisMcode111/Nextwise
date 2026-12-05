@@ -95,6 +95,15 @@
       `Un utilisateur a transmis le signal structuré « ${label} ». Un examen est nécessaire ; ce n’est pas un défaut confirmé.`;
   }
   Object.assign(french,window.NextwisePrivacy.translations);
+  Object.assign(french,{'Usage retention':'Conservation des données d’utilisation',
+    'Remove a batch of expired usage':'Supprimer un lot de données d’utilisation expirées',
+    'Remove eligible usage older than 90 days?':'Supprimer les données d’utilisation admissibles de plus de 90 jours ?',
+    'Up to ten eligible records are removed per operation. Active periods, unresolved usage, holds and review evidence are protected.':'Dix enregistrements admissibles au maximum sont supprimés par opération. Les périodes actives, les utilisations non résolues, les mesures de conservation et les preuves en cours d’examen sont protégées.',
+    'Expired usage removed: ':'Données d’utilisation expirées supprimées : ',
+    'Usage cleanup failed.':'Échec du nettoyage des données d’utilisation.'});
+  Object.assign(french,{'Disposal reason':'Motif de clôture','Dispose export request':'Clôturer la demande d’export',
+    'Dispose this export request? It can no longer be reviewed or exported.':'Clôturer cette demande d’export ? Elle ne pourra plus être examinée ni exportée.',
+    'Export request disposed.':'Demande d’export clôturée.','Export request could not be disposed.':'Impossible de clôturer la demande d’export.'});
   Object.assign(french,{'Independent export request':'Demande indépendante d’export',
     'Start export request':'Créer la demande d’export','Export request ID':'Identifiant de la demande d’export',
     'Load export review':'Charger l’examen de l’export','Inspect export material':'Examiner les éléments à exporter',
@@ -114,7 +123,7 @@
     user_state_changed:['User access changed','Accès utilisateur modifié'], registration_changed:['Registration changed','Inscriptions modifiées'],
     case_reviewed:['Case reviewed','Dossier examiné'], evolution_created:['Evolution draft created','Brouillon d’évolution créé'],
     evolution_decided:['Evolution decision recorded','Décision d’évolution enregistrée'], evolution_edited:['Evolution draft edited','Brouillon d’évolution modifié'],
-    expired_feedback_removed:['Expired feedback removed','Avis expirés supprimés'], account_erasure_started:['Account erasure started','Suppression du compte commencée'],
+    expired_feedback_removed:['Expired feedback removed','Avis expirés supprimés'], expired_usage_removed:['Expired usage removed','Données d’utilisation expirées supprimées'], privacy_export_disposed:['Export request disposed','Demande d’export clôturée'], account_erasure_started:['Account erasure started','Suppression du compte commencée'],
     account_feedback_erased:['Account feedback erased','Avis du compte supprimés'], account_application_erasure_completed:['Application erasure completed','Suppression applicative terminée'],
     auth_deletion_prepared:['Auth deletion prepared','Suppression Auth préparée'], billing_observation_recorded:['Billing observation recorded','Relevé de facturation enregistré'],
     evolution_related_cases_updated:['Related cases updated','Dossiers associés modifiés'],
@@ -348,6 +357,12 @@
       const exportReviewArea=add('div','',overview),loadExportReview=add('button','Load export review',overview);loadExportReview.type='button';
       const exportPost=async(path,body)=>{const response=await fetch('/api/admin/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!response.ok)throw Error();return response.json();};
       startExport.onclick=async()=>{startExport.disabled=true;try{const result=await exportPost('export-start',{user_id:exportUser.value});requestInput.value=result.request_id;status.textContent=tr('Export request created.');await loadExportReview.onclick();}catch(_){status.textContent=tr('Export request could not be started. Confirm the account exists and no execution or erasure is active.');}finally{startExport.disabled=false;}};
+      const disposalReason=document.createElement('textarea');disposalReason.maxLength=2000;add('label','Disposal reason',overview).append(disposalReason);
+      const dispose=add('button','Dispose export request',overview);dispose.type='button';dispose.onclick=async()=>{
+        if(!window.confirm(tr('Dispose this export request? It can no longer be reviewed or exported.')))return;dispose.disabled=true;try{
+          await exportPost('export-dispose',{user_id:exportUser.value,request_id:requestInput.value,reason:disposalReason.value});
+          exportReviewArea.replaceChildren();status.textContent=tr('Export request disposed.');
+        }catch(_){status.textContent=tr('Export request could not be disposed.');}finally{dispose.disabled=false;}};
       let exportReviewCursor=null,exportReviewIdentity=null;
       loadExportReview.onclick=async()=>{loadExportReview.disabled=true;exportReviewArea.replaceChildren();try{
         const identity=exportUser.value+'|'+requestInput.value;if(identity!==exportReviewIdentity){exportReviewCursor=null;exportReviewIdentity=identity;}
@@ -421,6 +436,13 @@
         if(!Object.hasOwn(messages,result.status))throw Error();status.textContent=tr(messages[result.status]);
       }catch(_){status.textContent=tr('Auth deletion readiness could not be checked.');}finally{prepareAuth.disabled=false;}};
       add('h2','Feedback retention',overview);
+      add('h3','Usage retention',overview);
+      add('p','Up to ten eligible records are removed per operation. Active periods, unresolved usage, holds and review evidence are protected.',overview);
+      const usageCleanup=add('button','Remove a batch of expired usage',overview);usageCleanup.type='button';usageCleanup.className='button quiet';
+      usageCleanup.onclick=async()=>{if(!window.confirm(tr('Remove eligible usage older than 90 days?')))return;usageCleanup.disabled=true;try{
+        const response=await fetch('/api/admin/expire-usage',{method:'POST',credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error();
+        const result=await response.json();if(!Number.isInteger(result.removed))throw Error();status.textContent=tr('Expired usage removed: ')+result.removed;
+      }catch(_){status.textContent=tr('Usage cleanup failed.');}finally{usageCleanup.disabled=false;}};
       add('p','This permanently removes up to 100 expired feedback events and their links. Discovery usage, accounts and investigation text remain. Repeat later to check for more.',overview);
       const cleanup=add('button','Remove a batch of feedback older than 90 days',overview);cleanup.type='button';cleanup.className='button quiet';
       cleanup.onclick=async()=>{if(!window.confirm(tr('Remove expired feedback?')))return;cleanup.disabled=true;try{

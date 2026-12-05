@@ -51,6 +51,114 @@ class BetaPostgresTests(unittest.TestCase):
     def sql(self, sql, check=True):
         return self.exec_sql(self.database, sql, check)
 
+    def test_usage_retention_preserves_reporting_and_protected_records(self):
+        self.sql("""
+        begin;
+        do $$
+        declare u uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid(); d uuid; a uuid; f uuid;
+          protected uuid; other_disc uuid; export_request uuid; current_period uuid; recent uuid; active_disc uuid; c uuid:=gen_random_uuid(); b jsonb; m jsonb; o jsonb; n integer;
+        begin
+          insert into auth.users(id) values(u),(actor),(other_user);
+          insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(u,u,'admitted'),(other_user,other_user,'admitted');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at,planning_calls,search_calls,confirmed_cost_microusd)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','completed','confirmed',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days',1,1,123) returning id into d;
+          insert into whatnext_private.discovery_attempts(discovery_id,sequence,planning_allowance,assessment_allowance,search_allowance,state,usage_status)
+            values(d,1,1,1,3,'completed','confirmed') returning id into a;
+          insert into whatnext_private.model_usage_reports(attempt_id,stage,input_tokens,output_tokens,cached_input_tokens) values(a,'planning',100,20,null);
+          update whatnext_private.discovery_attempts set created_at=clock_timestamp()-interval '99 days' where id=a;
+          update whatnext_private.model_usage_reports set received_at=clock_timestamp()-interval '99 days' where attempt_id=a;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','completed','uncertain',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days') returning id into protected;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'retention-test','en','completed','confirmed',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days') returning id into current_period;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','completed','confirmed',clock_timestamp()-interval '89 days',clock_timestamp()-interval '89 days') returning id into recent;
+          insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation) values(c,'evidence','synthetic-retention','retention-test','Shared evidence');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(other_user,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','completed','uncertain',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days') returning id into other_disc;
+          insert into whatnext_private.case_quotation_refs values(c,d,1),(c,other_disc,1);
+          if not whatnext_private.admin_set_retention_hold(actor,d,'accounting',true,'Synthetic accounting exception',current_date+30) then raise exception 'hold creation failed'; end if;
+          if not whatnext_private.admin_set_retention_hold(actor,d,'security',true,'Synthetic security exception',current_date+30)
+            or not whatnext_private.admin_set_retention_hold(actor,d,'legal',true,'Synthetic legal exception',current_date+30) then raise exception 'other hold creation failed'; end if;
+          if whatnext_private.admin_expire_usage(actor)<>0 then raise exception 'held record removed'; end if;
+          if not whatnext_private.admin_set_retention_hold(actor,d,'accounting',false,null,null) then raise exception 'hold release failed'; end if;
+          if whatnext_private.admin_expire_usage(actor)<>0 then raise exception 'remaining holds ignored'; end if;
+          if not whatnext_private.admin_set_retention_hold(actor,d,'security',false,null,null)
+            or not whatnext_private.admin_set_retention_hold(actor,d,'legal',false,null,null) then raise exception 'other hold release failed'; end if;
+          insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key,created_at)
+            values(d,u,'reason','valuable','retention-test',gen_random_uuid(),clock_timestamp()-interval '100 days') returning id into f;
+          insert into whatnext_private.case_feedback_refs values(c,f);
+          export_request:=whatnext_private.admin_start_privacy_export(actor,other_user);
+          if export_request is null then raise exception 'other subject request failed'; end if;
+          perform whatnext_private.admin_expire_feedback(actor);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f) then raise exception 'other subject review lost feedback'; end if;
+          if whatnext_private.admin_expire_usage(actor)<>0 then raise exception 'shared pending review evidence removed'; end if;
+          if not whatnext_private.admin_dispose_privacy_export(actor,other_user,export_request,'Synthetic review completed') then raise exception 'request disposal failed'; end if;
+          update whatnext_private.beta_users set erasure_requested_at=clock_timestamp() where user_id=other_user;
+          perform whatnext_private.admin_expire_feedback(actor);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f) or whatnext_private.admin_expire_usage(actor)<>0 then
+            raise exception 'uncaptured erasure review lost shared evidence'; end if;
+          update whatnext_private.beta_users set erasure_requested_at=null where user_id=other_user;
+          perform whatnext_private.admin_expire_feedback(actor);
+          if exists(select 1 from whatnext_private.feedback_events where id=f) then raise exception 'disposed shared review retained feedback'; end if;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(other_user,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','running','confirmed',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days') returning id into active_disc;
+          b:=whatnext_private.admin_billing_observation('openai',date '2020-01-01');
+          m:=whatnext_private.admin_model_usage_overview(); o:=whatnext_private.admin_overview();
+          begin
+            perform whatnext_private.admin_expire_usage(gen_random_uuid());
+            raise exception 'missing audit actor accepted';
+          exception when foreign_key_violation then null; end;
+          if not exists(select 1 from whatnext_private.discoveries where id=d) then raise exception 'failed batch did not roll back'; end if;
+          n:=whatnext_private.admin_expire_usage(actor);
+          if n<>1 or exists(select 1 from whatnext_private.discoveries where id=d)
+            or not exists(select 1 from whatnext_private.discoveries where id=protected)
+            or not exists(select 1 from whatnext_private.discoveries where id=current_period)
+            or not exists(select 1 from whatnext_private.discoveries where id=recent)
+            or not exists(select 1 from whatnext_private.discoveries where id=active_disc) then raise exception 'incorrect retention eligibility: %',n; end if;
+          if not exists(select 1 from whatnext_private.admin_audit where actor_id=actor and action='expired_usage_removed' and details->>'count'='1')
+            then raise exception 'retention batch not audited'; end if;
+          if not exists(select 1 from whatnext_private.case_quotation_refs where case_id=c and discovery_id=other_disc)
+            or (select count(*) from whatnext_private.retention_holds where original_discovery_id=d and released_at is not null and discovery_id is null)<>3
+            then raise exception 'shared evidence or released hold history lost'; end if;
+          if b is distinct from whatnext_private.admin_billing_observation('openai',date '2020-01-01')
+            or m is distinct from whatnext_private.admin_model_usage_overview()
+            or o is distinct from whatnext_private.admin_overview() then raise exception 'reporting changed'; end if;
+          if whatnext_private.admin_expire_usage(actor)<>0 then raise exception 'repeat removed unexpected record'; end if;
+          update whatnext_private.beta_users set erasure_requested_at=clock_timestamp(),erasure_completed_at=clock_timestamp() where user_id=u;
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-test','en','completed','confirmed',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days') returning id into d;
+          n:=whatnext_private.admin_expire_usage(actor);
+          if n<>1 or exists(select 1 from whatnext_private.discoveries where id=d) then
+            raise exception 'completed erasure prevented later retention'; end if;
+        end $$;
+        rollback;
+        """)
+        denied=self.sql("set role authenticated; select whatnext_private.admin_expire_usage(gen_random_uuid())",check=False)
+        self.assertNotEqual(denied.returncode,0)
+
+    def test_usage_retention_concurrent_batches(self):
+        user,actor=str(uuid.uuid4()),str(uuid.uuid4())
+        self.sql("""
+          insert into auth.users(id) values ('%s'),('%s');
+          insert into whatnext_private.beta_users(user_id,auth_user_id,status) values ('%s','%s','admitted');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at)
+            select '%s',gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2001-01-05',date '2001-01-01','concurrent-retention','en','completed','confirmed',clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days' from generate_series(1,12);
+        """%(user,actor,user,user,user))
+        try:
+            def read_totals():
+                return [int(self.sql("select whatnext_private.admin_billing_observation('openai',date '2001-01-01')->>'quota_month_discoveries'").stdout.strip()) for _ in range(5)]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                readers=pool.submit(read_totals)
+                operations=[pool.submit(lambda:int(self.sql("select whatnext_private.admin_expire_usage('%s')"%actor).stdout.strip())) for _ in range(2)]
+                counts=[future.result() for future in operations]
+                self.assertEqual(readers.result(),[12]*5)
+            self.assertEqual(sorted(counts),[2,10])
+            self.assertEqual(self.sql("select discoveries from whatnext_private.retention_monthly_totals where quota_month=date '2001-01-01'").stdout.strip(),'12')
+            self.assertEqual(self.sql("select count(*) from whatnext_private.discoveries where user_id='%s'"%user).stdout.strip(),'0')
+        finally:
+            self.sql("delete from whatnext_private.admin_audit where actor_id='%s'; delete from whatnext_private.retention_monthly_totals where quota_month=date '2001-01-01'; delete from whatnext_private.discoveries where user_id='%s'; delete from whatnext_private.beta_users where user_id='%s'; delete from auth.users where id in ('%s','%s')"%(actor,user,user,user,actor))
+
     def test_independent_privacy_export_requests(self):
         self.sql("""
         begin;
@@ -104,6 +212,13 @@ class BetaPostgresTests(unittest.TestCase):
           if page is not null then raise exception 'stale disclosure'; end if;
           if whatnext_private.admin_privacy_export_decide(reviewer,u,first_request,'case',c,'Synthetic decision',current_date+1,fingerprint,'SUBJECT') then
             raise exception 'stale decision accepted'; end if;
+          if not whatnext_private.admin_dispose_privacy_export(reviewer,u,first_request,'Synthetic request closed') then raise exception 'disposal failed'; end if;
+          if whatnext_private.admin_privacy_export_page(u,first_request,null,null,false) is not null then raise exception 'disposed request available'; end if;
+          perform whatnext_private.admin_expire_feedback(reviewer);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f) then raise exception 'other request did not protect feedback'; end if;
+          if not whatnext_private.admin_dispose_privacy_export(reviewer,u,second_request,'Synthetic request closed') then raise exception 'second disposal failed'; end if;
+          perform whatnext_private.admin_expire_feedback(reviewer);
+          if exists(select 1 from whatnext_private.feedback_events where id=f) then raise exception 'disposed requests retained feedback'; end if;
         end $$;
         rollback;
         """)

@@ -22,7 +22,10 @@ try:
         raise RuntimeError('Disposable PostgreSQL did not become ready')
     env = os.environ.copy()
     env['NEXTWISE_BETA_TEST_CONTAINER'] = name
-    result = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_beta_postgres.py', '-v'],
+    if sys.argv[1:]:
+        env['PYTHONPATH'] = str(root / 'tests') + os.pathsep + env.get('PYTHONPATH', '')
+    test_args = ['-v', *sys.argv[1:]] if sys.argv[1:] else ['discover', '-s', 'tests', '-p', 'test_beta_postgres.py', '-v']
+    result = subprocess.run([sys.executable, '-B', '-m', 'unittest', *test_args],
                             cwd=root, env=env)
     if result.returncode:
         raise SystemExit(result.returncode)

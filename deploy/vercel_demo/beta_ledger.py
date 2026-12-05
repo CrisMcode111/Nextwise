@@ -38,11 +38,18 @@ class Ledger:
     def admin_expire_feedback(self, actor):
         return self._call('select whatnext_private.admin_expire_feedback(%s)', (actor,))[0]
 
+    def admin_expire_usage(self, actor):
+        return self._call('select whatnext_private.admin_expire_usage(%s)', (actor,))[0]
+
     def admin_erase_account_batch(self, actor, user):
         return self._call('select whatnext_private.admin_erase_account_batch(%s,%s)', (actor,user))[0]
 
     def admin_start_privacy_export(self, actor, user):
         return self._call('select whatnext_private.admin_start_privacy_export(%s,%s)', (actor,user))[0]
+
+    def admin_dispose_privacy_export(self, actor, values):
+        return self._call('select whatnext_private.admin_dispose_privacy_export(%s,%s,%s,%s)',
+                          (actor,values['user_id'],values['request_id'],values['reason']))[0]
 
     def admin_privacy_export_page(self, values):
         return self._call('select whatnext_private.admin_privacy_export_page(%s,%s,%s,%s,%s)',

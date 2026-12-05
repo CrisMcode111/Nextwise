@@ -22,7 +22,13 @@ Supabase documents that deleting an Auth user revokes refresh sessions but alrea
 
 ## Feedback retention
 
-After the provisional policy has been approved for the actual deployment, the owner can explicitly run the separate **Feedback retention** control. Each operation removes at most 100 feedback events older than 90 days and their current-evaluation and investigation links; it retains the discovery ledger and investigation text. It skips discovery rows locked by concurrent activity. A result of zero does not prove that no expired events exist while rows are locked; check again later. There is no scheduled cleanup. Discovery usage, audit, identities and provider data still need approved retention mechanisms.
+After the provisional policy has been approved for the actual deployment, the owner can explicitly run the separate **Feedback retention** control. Each operation removes at most 100 feedback events older than 90 days and their current-evaluation and investigation links; it retains the discovery ledger and investigation text. Pending export and erasure reviews protect shared evidence. It skips discovery rows locked by concurrent activity. A result of zero does not prove that no expired events exist while rows are locked; check again later. There is no scheduled cleanup. Audit, identities and provider data have separate retention boundaries.
+
+## Usage and accounting retention
+
+The **Usage retention** owner control removes at most ten eligible discoveries per operation using the provisional 90-day engineering baseline. It protects current quota periods, nonterminal or financially uncertain usage, active holds, pending export or erasure reviews, recent dependent records, and feedback awaiting its own cleanup. It removes only the eligible discovery's investigation links and leaves shared cases and other subjects' links intact. A released hold remains visible with its reason, reviewer, review date and release information after the associated discovery is removed. Monthly aggregate totals retain the counts, reported tokens, missing-field counts and recorded costs used by the owner overview and billing views; they are not invoices or proof of provider charges.
+
+Requests remain protected until the owner explicitly disposes of the export request with a reason; this closes the request and removes its approved excerpts. This action does not itself verify delivery or dispose of downloaded copies. A zero result can also mean records were locked or protected and should be reviewed again later. The operation is manual, not scheduled. Actual legal and accounting retention periods, provider and backup treatment, and operational procedures remain subject to separate approval; do not run it on real data without the required authorization.
 
 ## Export boundaries
 

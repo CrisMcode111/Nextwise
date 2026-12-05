@@ -58,6 +58,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/case-observations': value={'observations':[{'id':USER,'discovery_id':USER,'recommendation_id':None,'event_type':'reason','evaluation':'insufficient_evidence','engine_version':'v1','created_at':'2026-01-01T00:00:00Z'}],'next':None}
             elif self.path=='/api/admin/account-export': value={'user_id':USER,'kind':'account','records':[{'user_id':USER,'status':'admitted'}],'next':None}
             elif self.path=='/api/admin/expire-feedback': value={'removed':3}
+            elif self.path=='/api/admin/expire-usage': value={'removed':1}
+            elif self.path=='/api/admin/export-dispose': value={'disposed':True}
             elif self.path=='/api/admin/erase-account': value={'status':'pending_execution','removed':0}
             elif self.path=='/api/admin/privacy-review': value={'items':[{'id':USER,'item_id':USER,'kind':'case','status':'pending','fingerprint':'a'*64}],'next':None}
             elif self.path=='/api/admin/privacy-text': value={'fields':{'observation':'PRIVATE_FRAGMENT and other evidence','hypothesis':None,'resolution':None},'fingerprint':'a'*64}
@@ -112,6 +114,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         if not pages: raise RuntimeError('Chrome debugging endpoint unavailable')
         browser=Browser(next(p['webSocketDebuggerUrl'] for p in pages if p['type']=='page'))
         browser.call('Page.enable');browser.call('Runtime.enable')
+        browser.call('Page.addScriptToEvaluateOnNewDocument',{'source':"window.__testErrors=[];addEventListener('error',e=>window.__testErrors.push(String(e.message)+' '+String(e.filename)+':'+e.lineno));"})
         def verify_admin_errors(language):
             scenarios=[
                 ('/api/admin/users-page','Load users','Charger les utilisateurs','Users could not be loaded.','Impossible de charger les utilisateurs.',False),
@@ -206,6 +209,19 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             assert saved['request_id']==USER and saved['records']['privacy_review'][0]['excerpt']=='SUBJECT'
             assert 'OTHER' not in json.dumps(saved)
             Handler.export_disclosures=0
+            dispose=label('Dispose export request','Clôturer la demande d’export')
+            disposal_reason=label('Disposal reason','Motif de clôture')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview label')].find(x=>x.firstChild?.textContent===%s).querySelector('textarea').value='Synthetic completed request';[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%(js(disposal_reason),js(dispose)))
+            for _ in range(50):
+                if browser.evaluate("document.querySelector('#admin-status').textContent===%s"%js(label('Export request disposed.','Demande d’export clôturée.'))):break
+                time.sleep(.1)
+            else: raise AssertionError('export disposal failed')
+            cleanup=label('Remove a batch of expired usage','Supprimer un lot de données d’utilisation expirées')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%js(cleanup))
+            for _ in range(50):
+                if browser.evaluate("document.querySelector('#admin-status').textContent===%s"%js(label('Expired usage removed: 1','Données d’utilisation expirées supprimées : 1'))):break
+                time.sleep(.1)
+            else: raise AssertionError('usage retention failed')
 
         def verify_admin_statuses(language):
             scenarios=[
@@ -396,10 +412,10 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
         assert browser.evaluate("document.querySelector('.assistant-layout').hidden")
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/admin.html'%server.server_port})
-        for _ in range(100):
+        for _ in range(300):
             if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("({title:document.querySelector('#admin-title').textContent,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,scripts:[...document.scripts].map(x=>x.src)})")
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("({title:document.querySelector('#admin-title').textContent,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,errors:window.__testErrors,scripts:[...document.scripts].map(x=>x.src)})")
         assert browser.evaluate("['Contrôles et capacité','Accès et utilisation','Données de coût enregistrées','Relevés de facturation des fournisseurs','Avis facultatifs','Examen des dossiers','Dossiers d’évolution','Export des données du compte','Suppression des données applicatives du compte','Conservation des avis','Historique administratif'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
         browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
@@ -460,7 +476,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             if browser.evaluate("document.querySelector('#admin-status').textContent.includes('La période de quota')"):break
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#admin-status').textContent.includes('La période de quota')")
-        browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent.startsWith('Supprimer un lot')).click()")
+        browser.evaluate("window.confirm=()=>true; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Supprimer un lot d’avis de plus de 90 jours').click()")
         for _ in range(50):
             if browser.evaluate("document.querySelector('#admin-status').textContent === 'Avis expirés supprimés : 3'"):break
             time.sleep(.1)

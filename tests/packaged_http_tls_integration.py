@@ -94,6 +94,26 @@ class PackagedHTTPTests(unittest.TestCase):
                 with urlopen(request,timeout=10) as response: return response.status,json.load(response)
             except HTTPError as exc: return exc.code,json.load(exc)
         with patch.dict(os.environ,env),patch.object(api.beta_identity,'verified_google_user',side_effect=verify),patch.object(api.online,'post_json',side_effect=provider):
+            retention_user=str(uuid.uuid4());retained_discovery=str(uuid.uuid4());uncertain_discovery=str(uuid.uuid4())
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute('insert into auth.users(id) values(%s)',(retention_user,))
+                conn.execute("insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(%s,%s,'admitted')",(retention_user,retention_user))
+                for discovery,usage in ((retained_discovery,'confirmed'),(uncertain_discovery,'uncertain')):
+                    conn.execute("insert into whatnext_private.discoveries(id,user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state,usage_status,created_at,completed_at,confirmed_cost_microusd) values(%s,%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),date '2020-01-05',date '2020-01-01','retention-http','en','completed',%s,clock_timestamp()-interval '100 days',clock_timestamp()-interval '99 days',123)",(discovery,retention_user,usage))
+                before=conn.execute("select whatnext_private.admin_billing_observation('openai',date '2020-01-01'),whatnext_private.admin_model_usage_overview() ").fetchone()
+            self.assertEqual(post('admin_expire_usage',None,'fixture-other')[0],403)
+            self.assertEqual(post('admin_expire_usage',None,origin='https://attacker.example')[0],403)
+            self.assertEqual(post('admin_expire_usage',None),(200,{'removed':1}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                after=conn.execute("select whatnext_private.admin_billing_observation('openai',date '2020-01-01'),whatnext_private.admin_model_usage_overview() ").fetchone()
+                self.assertEqual(before,after)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where id=%s',(retained_discovery,)).fetchone()[0],0)
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where id=%s',(uncertain_discovery,)).fetchone()[0],1)
+                conn.execute('delete from whatnext_private.discoveries where id=%s',(uncertain_discovery,))
+                conn.execute("delete from whatnext_private.retention_monthly_totals where quota_month=date '2020-01-01'")
+                conn.execute('delete from whatnext_private.beta_users where user_id=%s',(retention_user,))
+                conn.execute('delete from auth.users where id=%s',(retention_user,))
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
             request={'project':'A synthetic clinic requires scheduling support. '+project_canary,'idempotency_key':str(uuid.uuid4())}
             captured=io.StringIO()
             with contextlib.redirect_stdout(captured),contextlib.redirect_stderr(captured):
@@ -471,6 +491,11 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("update whatnext_private.investigation_cases set observation=observation||' CHANGED' where id=%s",(case_entry['item_id'],))
                 conn.execute("update whatnext_private.discoveries set state='reserved' where id=%s",(target_discovery,))
             self.assertEqual(post('admin_export_review',{**review_export,'disclose':True})[0],404)
+            disposal={'user_id':target,'request_id':request_id,'reason':'Synthetic request completed'}
+            self.assertEqual(post('admin_export_dispose',disposal,'fixture-other')[0],403)
+            self.assertEqual(post('admin_export_dispose',disposal),(200,{'disposed':True}))
+            self.assertEqual(post('admin_export_review',review_export)[0],404)
+            self.assertEqual(post('admin_export_dispose',{**disposal,'request_id':second['request_id']}),(200,{'disposed':True}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
             erase={'user_id':target}
