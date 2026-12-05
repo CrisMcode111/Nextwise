@@ -174,10 +174,32 @@ class handler(BaseHTTPRequestHandler):
                 self.respond(403,{'message':'Request origin is not allowed.'}); return
             length=int(self.headers.get('Content-Length','0'))
             values=None
-            if route in ('admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_evolution_related','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export','admin_erase_account','admin_prepare_auth_deletion','admin_billing_get','admin_billing_record','admin_case_observations','admin_privacy_review','admin_privacy_decide','admin_retention_hold','admin_retention_holds','admin_privacy_text','admin_privacy_apply_text'):
-                if not 0<length<=(16384 if route=='admin_privacy_apply_text' else 8192 if route in ('admin_evolution_create','admin_evolution_edit','admin_privacy_decide') else 4096 if route in ('admin_case_review','admin_retention_hold') else 1024) or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
+            if route in ('admin_export_start','admin_export_review','admin_export_text','admin_export_decide','admin_limits','admin_user_state','admin_registration','admin_users_page','admin_case_review','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_evolution_related','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export','admin_erase_account','admin_prepare_auth_deletion','admin_billing_get','admin_billing_record','admin_case_observations','admin_privacy_review','admin_privacy_decide','admin_retention_hold','admin_retention_holds','admin_privacy_text','admin_privacy_apply_text'):
+                if not 0<length<=(16384 if route=='admin_privacy_apply_text' else 8192 if route in ('admin_evolution_create','admin_evolution_edit','admin_privacy_decide','admin_export_decide') else 4096 if route in ('admin_case_review','admin_retention_hold') else 1024) or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
                 values=json.loads(self.rfile.read(length).decode('utf-8'))
-                if route=='admin_limits':
+                if route=='admin_export_start':
+                    if not isinstance(values,dict) or set(values)!={'user_id'}: raise ValueError()
+                    values['user_id']=str(uuid.UUID(values['user_id']))
+                elif route in ('admin_export_text','admin_export_decide'):
+                    keys={'user_id','request_id','kind','id'} | ({'rationale','review_date','fingerprint','excerpt'} if route=='admin_export_decide' else set())
+                    if not isinstance(values,dict) or set(values)!=keys or values['kind'] not in ('case','evolution'): raise ValueError()
+                    for key in ('user_id','request_id','id'): values[key]=str(uuid.UUID(values[key]))
+                    if route=='admin_export_decide':
+                        if not isinstance(values['rationale'],str) or not values['rationale'].strip() or len(values['rationale'])>2000: raise ValueError()
+                        if not isinstance(values['fingerprint'],str) or len(values['fingerprint'])!=64 or any(c not in '0123456789abcdef' for c in values['fingerprint']): raise ValueError()
+                        if values['excerpt'] is not None and (not isinstance(values['excerpt'],str) or not 1<=len(values['excerpt'])<=4000): raise ValueError()
+                        if not isinstance(values['review_date'],str) or date.fromisoformat(values['review_date']).isoformat()!=values['review_date']: raise ValueError()
+                elif route=='admin_export_review':
+                    if not isinstance(values,dict) or set(values)!={'user_id','request_id','after_time','after_user','disclose'} or type(values['disclose']) is not bool: raise ValueError()
+                    for key in ('user_id','request_id'): values[key]=str(uuid.UUID(values[key]))
+                    if (values['after_time'] is None)!=(values['after_user'] is None): raise ValueError()
+                    if values['after_time'] is not None:
+                        from datetime import datetime
+                        if not isinstance(values['after_time'],str) or len(values['after_time'])>40: raise ValueError()
+                        stamp=datetime.fromisoformat(values['after_time'].replace('Z','+00:00'))
+                        if stamp.tzinfo is None: raise ValueError()
+                        values['after_time']=stamp.isoformat();values['after_user']=str(uuid.UUID(values['after_user']))
+                elif route=='admin_limits':
                     limits={'version':9223372036854775807,'max_admitted':10000,'user_daily':10000,'user_monthly':10000,'global_daily':100000,'global_monthly':100000}
                     if not isinstance(values,dict) or set(values)!=set(limits) or any(type(values[k]) is not int or not 0<=values[k]<=v for k,v in limits.items()): raise ValueError()
                 elif route in ('admin_evolution_create','admin_evolution_edit'):
@@ -282,6 +304,22 @@ class handler(BaseHTTPRequestHandler):
                 result=ledger.admin_erase_account_batch(str(user),values['user_id'])
                 if result is None: self.respond(404,{'message':'Account not found.'}); return
                 self.respond(200,result); return
+            if route=='admin_export_start':
+                request_id=ledger.admin_start_privacy_export(str(user),values['user_id'])
+                if request_id is None: self.respond(409,{'message':'Export request cannot be started.'}); return
+                self.respond(200,{'request_id':str(request_id)}); return
+            if route=='admin_export_review':
+                items=ledger.admin_privacy_export_page(values)
+                if items is None: self.respond(404,{'message':'Export request is unavailable.'}); return
+                more=len(items)>100;items=items[:100];last=items[-1] if more else None
+                self.respond(200,{'items':items,'next':{'after_time':last['created_at'],'after_user':last['id']} if last else None}); return
+            if route=='admin_export_text':
+                result=ledger.admin_privacy_export_text(values)
+                if result is None: self.respond(404,{'message':'Review item is unavailable.'}); return
+                self.respond(200,result); return
+            if route=='admin_export_decide':
+                if not ledger.admin_privacy_export_decide(str(user),values): self.respond(409,{'message':'Review changed or could not be recorded.'}); return
+                self.respond(200,{'recorded':True}); return
             if route=='admin_privacy_review':
                 items=ledger.admin_privacy_review_page(values)
                 more=len(items)>100;items=items[:100];last=items[-1] if more else None
@@ -417,7 +455,7 @@ class handler(BaseHTTPRequestHandler):
             self.auth_route(routes[0],query); return
         if routes==['admission']:
             self.beta_admission(); return
-        if len(routes)==1 and routes[0] in ('admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_evolution_related','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export','admin_expire_feedback','admin_erase_account','admin_prepare_auth_deletion','admin_billing_get','admin_billing_record','admin_case_observations','admin_privacy_review','admin_privacy_decide','admin_retention_hold','admin_retention_holds','admin_privacy_text','admin_privacy_apply_text'):
+        if len(routes)==1 and routes[0] in ('admin_export_start','admin_export_review','admin_export_text','admin_export_decide','admin_overview','admin_shutdown','admin_limits','admin_users','admin_user_state','admin_registration','admin_users_page','admin_cases','admin_case_review','admin_evolutions','admin_evolution_create','admin_evolution_decide','admin_evolution_edit','admin_evolution_related','admin_cases_page','admin_evolutions_page','admin_audit_page','admin_account_export','admin_expire_feedback','admin_erase_account','admin_prepare_auth_deletion','admin_billing_get','admin_billing_record','admin_case_observations','admin_privacy_review','admin_privacy_decide','admin_retention_hold','admin_retention_holds','admin_privacy_text','admin_privacy_apply_text'):
             self.beta_admin(routes[0]); return
         if routes==['github'] and not self.is_isolated_dev():
             self.beta_github(); return
