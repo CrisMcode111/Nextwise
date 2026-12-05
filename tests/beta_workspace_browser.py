@@ -1,6 +1,7 @@
 """Offline Chrome verification of packaged account gate and pending artwork."""
 import base64
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -341,6 +342,25 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('#discovery-activity').hidden")
         assert Handler.discovery_languages == ['en']
         assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Share optional feedback') && document.querySelector('#recommendations').textContent.includes('Rate this discovery (optional)')")
+        if os.environ.get('NEXTWISE_QUERY_GUARD_BROWSER_ONLY')=='1':
+            for language,expected in [('en','Discovery stopped before search.'),('fr','La recherche a été arrêtée avant')]:
+                if language=='fr':
+                    browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
+                    for _ in range(100):
+                        try:
+                            if browser.evaluate("document.documentElement.lang === 'fr' && document.querySelector('#discover')?.onclick != null"): break
+                        except RuntimeError: pass
+                        time.sleep(.1)
+                    else: raise AssertionError('French workspace did not load')
+                browser.evaluate("document.querySelector('#project-text').value='SYNTHETIC_GUARD private fixture for scheduling.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click()")
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#status').textContent.startsWith(%s)"%json.dumps(expected,ensure_ascii=False)): break
+                    time.sleep(.1)
+                else: raise AssertionError((language,browser.evaluate("document.querySelector('#status').textContent")))
+                assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Synthetic opportunity') && !document.querySelector('#status').textContent.includes('synthetic server message')")
+            assert Handler.discovery_languages==['en','en','fr']
+            print('PASS: packaged English and French query rejection preserves prior results')
+            raise SystemExit(0)
         browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:

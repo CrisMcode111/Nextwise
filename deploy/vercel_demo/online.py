@@ -7,10 +7,13 @@ import threading
 import queue
 import asyncio
 import unicodedata
+import base64
+import binascii
+import html
 import httpx
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 
 MODEL = 'gpt-6.1-terra'
 MAX_BODY = 32768
@@ -163,7 +166,32 @@ def validate_plan(plan):
     return plan
 
 
-def validate_public_queries(queries):
+def _query_views(text):
+    """Bounded canonical forms for inspection only; never change sent queries."""
+    views=[]
+    for _ in range(3):
+        text=unicodedata.normalize('NFKC',html.unescape(unquote(text)))
+        text=''.join(c for c in text if unicodedata.category(c) not in ('Cf','Cc') or c in '\n\t')
+        if text in views: break
+        views.append(text)
+    return views
+
+
+def _private_context_values(context):
+    # Explicit labels only: generic project terminology must remain searchable.
+    labels=r'(?:confidential|private|internal|proprietary|client(?:\s+name)?|customer(?:\s+name)?|patient(?:\s+name)?|employee(?:\s+name)?|secret|confidentiel(?:le)?|priv[ée]e?|interne|nom\s+du\s+(?:client|patient|salari[ée]))'
+    values=[]
+    for text in context:
+        if not isinstance(text,str): continue
+        for view in _query_views(text):
+            for match in re.finditer(r'(?im)\b'+labels+r'\s*[:=]\s*([^\n\r;]{4,200})',view):
+                value=re.sub(r'\s+',' ',match.group(1).strip(' \t.,"\''))
+                if 4<=len(value)<=120:
+                    values.append(value.casefold())
+    return values
+
+
+def validate_public_queries(queries, *, context=()):
     """Block selected recognizable sensitive patterns; not a PII detector.
 
     Check the entire batch before any search so a later unsafe query cannot
@@ -171,17 +199,30 @@ def validate_public_queries(queries):
     """
     patterns = (
         r'(?i)\b[\w.%+\-]+@[\w.\-]+\.[a-z]{2,}\b',
-        r'(?i)\b(?:https?://|www\.)\S+',
-        r'(?i)\b(?:password|passwd|api[_ -]?key|secret|access[_ -]?token|bearer)\s*[:=]\s*\S+',
-        r'(?i)\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_\-]{12,}',
+        r'(?i)\b[\w.%+\-]+\s*(?:\[at\]|\(at\)|\s+at\s+)\s*[\w-]+(?:\s*(?:\[dot\]|\(dot\)|\s+dot\s+|\.)\s*[\w-]+)+',
+        r'(?i)\b(?:https?\s*:\s*/\s*/|hxxps?\s*:\s*/\s*/|ftp\s*:\s*/\s*/|www\.)\S+',
+        r'(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)+/(?:[^\s/]+)',
+        r'(?i)\b(?:password|passwd|api[_ -]?key|secret|access[_ -]?token|bearer|mot de passe|cl[ée]\s+api)["\']?\s*[:=]\s*\S+',
+        r'(?i)\bbearer\s+[a-z0-9._~+/-]{12,}',
+        r'(?i)\b(?:sk-(?:proj-)?|gh[pousr]_|github_pat_|xox[baprs]-|akia)[a-z0-9_\-]{12,}',
         r'(?<!\d)\+?\d[\d\s().\-]{7,}\d(?!\d)',
         r'(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----',
+        r'(?i)\b(?:social security|ssn|passport|medical record|patient name|nom du patient|num[ée]ro de s[ée]curit[ée] sociale)\s*[:=#]\s*\S+',
     )
+    private_values=_private_context_values(context)
     for query in queries:
-        normalized=unicodedata.normalize('NFKC',query)
-        normalized=''.join(c for c in normalized if unicodedata.category(c)!='Cf')
-        if any(re.search(pattern,normalized) for pattern in patterns):
-            raise ProviderFailure('search_query_blocked')
+        views=_query_views(query)
+        # Inspect plausible encoded tokens as well as their original form, with
+        # strict size/UTF-8 bounds and no recursive decoding of decoded tokens.
+        for view in list(views):
+            for token in re.findall(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{20,400}={0,2}(?![A-Za-z0-9+/_-])',view):
+                try:
+                    decoded=base64.b64decode(token+'='*(-len(token)%4),altchars=b'-_',validate=True).decode('utf-8')
+                    if decoded.isprintable(): views.extend(_query_views(decoded))
+                except (ValueError,UnicodeDecodeError,binascii.Error): pass
+        for view in views:
+            if any(re.search(pattern,view) for pattern in patterns) or any(value in re.sub(r'\s+',' ',view.casefold()) for value in private_values):
+                raise ProviderFailure('search_query_blocked')
 
 
 def discover(project, *, model, search, history=None, now=time.monotonic, language='en', clarification=None, signal=None):
@@ -222,7 +263,7 @@ def discover(project, *, model, search, history=None, now=time.monotonic, langua
     if questions:
         remaining()
         return {'understanding':plan['understanding'],'clarifications':questions,'recommendations':[]}
-    validate_public_queries(queries)
+    validate_public_queries(queries,context=(project,clarification,*(value for item in history for value in item.values())))
     buckets=[]; seen={}
     for query in dict.fromkeys(queries):
         result=search(query,min(TAVILY_TIMEOUT,remaining()))

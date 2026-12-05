@@ -64,7 +64,7 @@ class PackagedHTTPTests(unittest.TestCase):
             if schema is api.online.PLAN:
                 if 'SYNTHETIC_PROVIDER_TIMEOUT' in body['input']:
                     raise api.online.ProviderFailure('timeout')
-                queries=['recent synthetic scheduling research','contact fixture@example.test for AI research'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
+                queries=['recent synthetic scheduling research','AI methods for SYNTHETIC_PRIVATE_ORCHID'] if 'SYNTHETIC_GUARD' in body['input'] else ['recent synthetic scheduling research '+query_canary]
                 value={'understanding':'Synthetic project','clarifications':[],'queries':queries}
                 if 'SYNTHETIC_STAGE_SHUTDOWN' in body['input']:
                     # The first simulated provider call has begun; shutdown must
@@ -703,14 +703,22 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model','search'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,denied_assessment['idempotency_key'])).fetchone(),('failed',1,1,0,'uncertain'))
-            guarded={'project':'SYNTHETIC_GUARD clinic planning test project.','idempotency_key':str(uuid.uuid4())}
-            before=len(calls);code,blocked=post('discover',guarded,'fixture-other')
+            guarded={'project':'SYNTHETIC_GUARD clinic planning test project.\nClient: SYNTHETIC_PRIVATE_ORCHID','idempotency_key':str(uuid.uuid4())}
+            captured_guard=io.StringIO()
+            before=len(calls)
+            with contextlib.redirect_stdout(captured_guard),contextlib.redirect_stderr(captured_guard):
+                code,blocked=post('discover',guarded,'fixture-other')
             self.assertEqual((code,blocked['reason']),(422,'search_query_blocked'))
-            self.assertEqual(calls[before:],['model']);self.assertNotIn('fixture@example.test',json.dumps(blocked))
+            self.assertEqual(calls[before:],['model']);self.assertNotIn('SYNTHETIC_PRIVATE_ORCHID',json.dumps(blocked));self.assertNotIn('SYNTHETIC_PRIVATE_ORCHID',captured_guard.getvalue())
+            self.assertIn('SYNTHETIC_PRIVATE_ORCHID',prompts[-1])
             self.assertEqual(post('discover',guarded,'fixture-other')[0],409)
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,guarded['idempotency_key'])).fetchone(),('failed',1,0,'uncertain'))
+                self.assertEqual(conn.execute("select m.stage,m.input_tokens,m.output_tokens,m.cached_input_tokens from whatnext_private.model_usage_reports m join whatnext_private.discovery_attempts a on a.id=m.attempt_id join whatnext_private.discoveries d on d.id=a.discovery_id where d.user_id=%s and d.idempotency_key=%s",(self.other,guarded['idempotency_key'])).fetchone(),('planning',120,40,20))
+                tables=conn.execute("select tablename from pg_catalog.pg_tables where schemaname='whatnext_private'").fetchall()
+                retained=''.join(conn.execute(sql.SQL('select coalesce(json_agg(t)::text,\'\') from whatnext_private.{} t').format(sql.Identifier(name))).fetchone()[0] for (name,) in tables)
+                self.assertNotIn('SYNTHETIC_PRIVATE_ORCHID',retained)
             clarification={'project':'SYNTHETIC_CLARIFICATION clinic planning project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,question=post('discover',clarification,'fixture-other')
             self.assertEqual(code,200);self.assertEqual(len(question['clarifications']),1)
