@@ -133,7 +133,7 @@ class handler(BaseHTTPRequestHandler):
             self.respond(200,result)
         except beta_workflow.Rejected as exc:
             reason=str(exc)
-            status=429 if reason=='quota_exhausted' else 403 if reason in ('waiting','suspended','revoked','not_admitted') else 409 if reason in ('active','existing','idempotency_conflict','continuation_unavailable') else 503
+            status=400 if reason=='processing_acknowledgment_required' else 429 if reason=='quota_exhausted' else 403 if reason in ('waiting','suspended','revoked','not_admitted') else 409 if reason in ('active','existing','idempotency_conflict','continuation_unavailable') else 503
             self.respond(status,{'message':'Discovery is unavailable.','reason':reason})
         except online.ProviderFailure as exc:
             if exc.kind=='search_query_blocked':
@@ -524,7 +524,7 @@ class handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=20000 or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise ValueError()
             data=json.loads(self.rfile.read(length).decode('utf-8'))
-            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history','language','idempotency_key'}: raise ValueError()
+            if not isinstance(data,dict) or not {'project'}<=set(data) or set(data)-{'project','history','language','idempotency_key','processing_acknowledged'} or data.get('processing_acknowledged') is not True: raise ValueError()
             language=data.get('language','en')
             if language not in ('en','fr'): raise ValueError()
             def model(prompt,schema,timeout):

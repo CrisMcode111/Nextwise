@@ -124,6 +124,7 @@
     'Exploration opened.':'Exploration ouverte.','Dismiss':'Écarter','Remove from saved':'Retirer des éléments enregistrés',
     'Removed from saved opportunities.':'Piste retirée des éléments enregistrés.',
     'Project understanding':'Compréhension du projet','Your clarification':'Votre précision',
+    'Acknowledge external processing before discovery.':'Confirmez le traitement externe avant la recherche.',
     'Discovery results':'Résultats de la recherche','No active opportunities in the latest discovery.':'Aucune piste active dans la dernière recherche.',
     'No saved or exploring opportunities yet.':'Aucune piste enregistrée ou en cours d’exploration.',
     'No dismissed opportunities.':'Aucune piste écartée.','Project changed.':'Projet modifié.',
@@ -167,6 +168,8 @@
       ['label[for="project-file"]','Ou choisissez un fichier PDF ou TXT'],
       ['label[for="github-url"]','Ou saisissez l’URL d’un dépôt GitHub public'],['#read-github','Lire le dépôt'],
       ['label[for="access-code"]','Code d’accès à l’espace de travail'],['#discover','Découvrir des pistes IA'],
+      ['#processing-acknowledgment-label','Je comprends et j’accepte ce traitement externe pour mes recherches et précisions.'],
+      ['#processing-disclosure','Les descriptions, contenus importés, historiques pertinents et précisions peuvent être traités par le fournisseur de planification IA. Les requêtes générées sont envoyées au fournisseur de recherche externe après validation automatique. Ces contrôles réduisent les divulgations accidentelles sans détecter tous les noms, faits confidentiels ou détails sensibles reformulés. Excluez les informations confidentielles, identifiants et données personnelles sensibles. Votre espace reste dans ce navigateur.'],
       ['#discovery-activity strong','Exploration des possibilités de votre projet'],['#discovery-activity p','Recherche en cours.'],
       ['#workspace-heading','Votre espace de pistes'],['.workspace > p.meta','Retrouvez ici votre travail enregistré sans relancer la recherche.'],
       ['footer span','Vos sources. Votre prochaine étape. Votre choix.']
@@ -174,8 +177,6 @@
     for(const [selector,value] of fixed){const node=document.querySelector(selector);if(node)node.textContent=value;}
     const select=document.querySelector('#project-select');if(select)select.setAttribute('aria-label','Projet de l’espace de travail');
     const artwork=document.querySelector('#intelligence-field');if(artwork){artwork.setAttribute('aria-label','Le champ d’intelligence : un cœur lumineux entouré d’une sculpture évolutive de filaments dorés. Illustration d’ambiance, sans lien avec une activité IA en cours.');artwork.textContent='Un cœur lumineux entouré d’un champ organique de filaments dorés.';}
-    const disclosure=document.querySelectorAll('.project-panel > p.meta')[1];
-    if(disclosure)disclosure.textContent='Les fichiers sont lus dans votre navigateur. Le texte du projet et un bref historique des recommandations et décisions sont envoyés au fournisseur IA configuré pendant la recherche. Les requêtes de recherche sont envoyées au fournisseur de recherche. Votre espace est stocké uniquement dans ce navigateur ; il n’est pas synchronisé entre appareils ou adresses de déploiement.';
   }
   const label=document.createElement('label');label.textContent=resources[language].language+' ';
   const select=document.createElement('select');select.id='language-select';select.setAttribute('aria-label',resources[language].language);

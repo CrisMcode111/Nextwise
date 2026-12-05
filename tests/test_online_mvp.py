@@ -34,7 +34,7 @@ class OnlineTests(unittest.TestCase):
         cls.api=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.api)
 
     def dispatch(self, access='x'*32, path='/api/index', data=None):
-        payload=json.dumps(data or {'project':'A small clinic needs help with appointment scheduling.'}).encode()
+        payload=json.dumps(data or {'processing_acknowledged':True,'project':'A small clinic needs help with appointment scheduling.'}).encode()
         class Connection:
             def __init__(self): self.output=bytearray()
             def makefile(self,*a): return io.BytesIO((f'POST {path} HTTP/1.1\r\nHost: example.test\r\nContent-Type: application/json\r\nX-Nextwise-Access: {access}\r\nContent-Length: {len(payload)}\r\n\r\n').encode()+payload)
@@ -259,7 +259,7 @@ class OnlineTests(unittest.TestCase):
         error=HTTPError('https://example.test/'+secret,429,secret,{},None)
         with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':secret,'TAVILY_API_KEY':secret}), \
              patch.object(self.api.online,'post_json',side_effect=error), patch('sys.stdout',logs):
-            code,result=self.dispatch(data={'project':secret*2})
+            code,result=self.dispatch(data={'processing_acknowledged':True,'project':secret*2})
         events=[json.loads(line) for line in logs.getvalue().splitlines()]
         self.assertEqual(code,503)
         self.assertEqual(events[0]['stage'],'project_understanding')
@@ -333,7 +333,7 @@ class OnlineTests(unittest.TestCase):
         logs=io.StringIO()
         with patch.dict('os.environ',{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':private,'TAVILY_API_KEY':private}), \
              patch.object(self.api.online,'post_json',return_value=response),patch('sys.stdout',logs):
-            code,result=self.dispatch(data={'project':private})
+            code,result=self.dispatch(data={'processing_acknowledged':True,'project':private})
         events=[json.loads(line) for line in logs.getvalue().splitlines()]
         self.assertEqual(code,503)
         self.assertEqual(events[0]['details']['reason'],'json_decode')

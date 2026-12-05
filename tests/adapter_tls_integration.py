@@ -73,7 +73,7 @@ class ProductionAdapterTests(unittest.TestCase):
             return {'recommendations':[item]}
         def search(query,timeout):
             calls.append('search'); return {'results':[{'url':'https://example.com/evidence','content':quote}]}
-        args=dict(access_token='fixture',request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid.uuid4())},
+        args=dict(access_token='fixture',request={'processing_acknowledged':True,'project':'A synthetic clinic requires scheduling support.','idempotency_key':str(uuid.uuid4())},
                   identity=verify,ledger=self.ledger,model=model,search=search,digest_key=b'x'*32,engine_version='fixture')
         result=beta_workflow.execute(**args)
         ref=result['recommendations'][0]['recommendation_id']; discovery=result['discovery_id']

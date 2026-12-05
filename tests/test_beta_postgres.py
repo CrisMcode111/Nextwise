@@ -828,7 +828,7 @@ class BetaPostgresTests(unittest.TestCase):
         def search(query,timeout):
             calls.append('search'); return {'results':[{'url':'https://example.com/evidence','content':quote}]}
         ledger=TestLedger()
-        args=dict(access_token='fixture',request={'project':'A synthetic clinic requires scheduling support.','idempotency_key':key},
+        args=dict(access_token='fixture',request={'processing_acknowledged':True,'project':'A synthetic clinic requires scheduling support.','idempotency_key':key},
                   identity=verify,ledger=ledger,model=model,search=search,digest_key=b'x'*32,engine_version='fixture')
         result=beta_workflow.execute(**args)
         discovery=result['discovery_id']; ref=result['recommendations'][0]['recommendation_id']

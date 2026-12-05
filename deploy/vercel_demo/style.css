@@ -97,6 +97,8 @@
 .lens-wordmark small{display:block;font:10px/1.5 LocalSans,sans-serif;letter-spacing:1.6px;color:#5d705e}
 .lens-ui .project-panel,.lens-ui .recommendation{background:#fffdf8;border-color:#ded9cc;border-radius:12px;padding:24px}
 .lens-ui .project-panel input:not([type=file]),.lens-ui textarea{display:block;width:100%;padding:10px;border:1px solid #bdc9bc;border-radius:6px;font:inherit;background:white}
+.lens-ui .project-panel label[for="processing-acknowledgment"]{display:flex;align-items:flex-start;gap:8px;line-height:1.45}
+.lens-ui .project-panel input[type=checkbox]{display:inline-block;width:auto;padding:0;margin:3px 0 0;flex:none}
 .lens-ui .project-panel .button{margin-top:10px;min-height:40px}
 .lens-ui #discover{width:100%;background:#164a39;color:white}
 .lens-ui .meta{color:#53675b}

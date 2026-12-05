@@ -6,7 +6,8 @@ class Element {
   querySelectorAll(s){const out=[];const walk=e=>{for(const c of e.children){if(s==='[data-opportunity-id]'&&c.dataset.opportunityId)out.push(c);walk(c);}};walk(this);return out;}
   querySelector(s){const walk=e=>{for(const c of e.children){if(s.startsWith('.')&&c.className.split(' ').includes(s.slice(1)))return c;const match=walk(c);if(match)return match;}return null;};return walk(this);}
 }
-const elements={};for(const id of ['project-text','status','project-file','github-url','read-github','discover','access-code','recommendations','understanding','clarifications','workspace-content','project-select','new-project','discovery-activity'])elements[id]=new Element(id);
+const elements={};for(const id of ['project-text','status','project-file','github-url','read-github','discover','access-code','recommendations','understanding','clarifications','workspace-content','project-select','new-project','discovery-activity','processing-acknowledgment'])elements[id]=new Element(id);
+elements['processing-acknowledgment'].checked=true;
 elements['access-code'].value='x'.repeat(32);
 let stored={},request=null,response={...payload.result,discovery_id:'11111111-1111-4111-8111-111111111111',
   recommendations:payload.result.recommendations.map(x=>({...x,recommendation_id:'22222222-2222-4222-8222-222222222222'}))},fail=false,calls=0,feedbackRequest=null;

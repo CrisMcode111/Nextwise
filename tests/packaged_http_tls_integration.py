@@ -114,7 +114,11 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute('delete from whatnext_private.beta_users where user_id=%s',(retention_user,))
                 conn.execute('delete from auth.users where id=%s',(retention_user,))
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
-            request={'project':'A synthetic clinic requires scheduling support. '+project_canary,'idempotency_key':str(uuid.uuid4())}
+            request={'processing_acknowledged':True,'project':'A synthetic clinic requires scheduling support. '+project_canary,'idempotency_key':str(uuid.uuid4())}
+            without_ack={key:value for key,value in request.items() if key!='processing_acknowledged'}
+            before=len(calls)
+            self.assertEqual(post('discover',without_ack)[1]['reason'],'processing_acknowledgment_required')
+            self.assertEqual(calls[before:],[])
             captured=io.StringIO()
             with contextlib.redirect_stdout(captured),contextlib.redirect_stderr(captured):
                 status,result=post('discover',request)
@@ -649,14 +653,14 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state) values(%s,gen_random_uuid(),decode(repeat('ab',32),'hex'),(clock_timestamp() at time zone 'Europe/Paris')::date,date_trunc('month',clock_timestamp() at time zone 'Europe/Paris')::date,'quota-fixture','en','completed')",(self.other,))
                 conn.execute('update whatnext_private.beta_settings set user_daily=%s',(count+1,))
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
-            quota_request={'project':'Synthetic scheduling quota boundary test.','idempotency_key':str(uuid.uuid4())}
+            quota_request={'processing_acknowledged':True,'project':'Synthetic scheduling quota boundary test.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,denied=post('discover',quota_request,'fixture-other')
             self.assertEqual((code,denied['reason']),(429,'quota_exhausted'))
             self.assertEqual(len(calls),before)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(quota_request['idempotency_key'],)).fetchone()[0],0)
                 conn.execute('update whatnext_private.beta_settings set user_daily=100')
-            interrupted={'project':'SYNTHETIC_STAGE_SHUTDOWN clinic planning test project.','idempotency_key':str(uuid.uuid4())}
+            interrupted={'processing_acknowledged':True,'project':'SYNTHETIC_STAGE_SHUTDOWN clinic planning test project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,_=post('discover',interrupted,'fixture-other')
             self.assertEqual(code,503);self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
@@ -665,13 +669,13 @@ class PackagedHTTPTests(unittest.TestCase):
             # Inject storage failures at the packaged adapter boundary while
             # retaining real PostgreSQL reservations and ledger verification.
             before=len(calls)
-            outage={'project':'Synthetic pre-execution storage outage test.','idempotency_key':str(uuid.uuid4())}
+            outage={'processing_acknowledged':True,'project':'Synthetic pre-execution storage outage test.','idempotency_key':str(uuid.uuid4())}
             with patch.object(api.beta_ledger.Ledger,'reserve',side_effect=ConnectionError('synthetic outage')):
                 self.assertEqual(post('discover',outage,'fixture-other')[0],503)
             self.assertEqual(len(calls),before)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select count(*) from whatnext_private.discoveries where idempotency_key=%s',(outage['idempotency_key'],)).fetchone()[0],0)
-            outage={'project':'Synthetic post-planning storage outage test.','idempotency_key':str(uuid.uuid4())}
+            outage={'processing_acknowledged':True,'project':'Synthetic post-planning storage outage test.','idempotency_key':str(uuid.uuid4())}
             original_consume=api.beta_ledger.Ledger.consume
             def unavailable_search(ledger,user,discovery,attempt,lease,stage):
                 if stage=='search': raise ConnectionError('synthetic outage')
@@ -681,19 +685,19 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,outage['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
-            timeout_request={'project':'SYNTHETIC_PROVIDER_TIMEOUT clinic planning project.','idempotency_key':str(uuid.uuid4())}
+            timeout_request={'processing_acknowledged':True,'project':'SYNTHETIC_PROVIDER_TIMEOUT clinic planning project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);self.assertEqual(post('discover',timeout_request,'fixture-other')[0],400)
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,timeout_request['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
-            accounting={'project':'Synthetic accounting write failure test.','idempotency_key':str(uuid.uuid4())}
+            accounting={'processing_acknowledged':True,'project':'Synthetic accounting write failure test.','idempotency_key':str(uuid.uuid4())}
             before=len(calls)
             with patch.object(api.beta_ledger.Ledger,'record_model_usage',return_value=False):
                 self.assertEqual(post('discover',accounting,'fixture-other')[0],503)
             self.assertEqual(calls[before:],['model'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,accounting['idempotency_key'])).fetchone(),('failed',1,0,0,'uncertain'))
-            denied_assessment={'project':'Synthetic assessment allowance failure test.','idempotency_key':str(uuid.uuid4())}
+            denied_assessment={'processing_acknowledged':True,'project':'Synthetic assessment allowance failure test.','idempotency_key':str(uuid.uuid4())}
             def unavailable_assessment(ledger,user,discovery,attempt,lease,stage):
                 if stage=='assessment': return False
                 return original_consume(ledger,user,discovery,attempt,lease,stage)
@@ -703,7 +707,7 @@ class PackagedHTTPTests(unittest.TestCase):
             self.assertEqual(calls[before:],['model','search'])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 self.assertEqual(conn.execute('select state,planning_calls,search_calls,assessment_calls,usage_status from whatnext_private.discoveries where user_id=%s and idempotency_key=%s',(self.other,denied_assessment['idempotency_key'])).fetchone(),('failed',1,1,0,'uncertain'))
-            guarded={'project':'SYNTHETIC_GUARD clinic planning test project.\nClient: SYNTHETIC_PRIVATE_ORCHID','idempotency_key':str(uuid.uuid4())}
+            guarded={'processing_acknowledged':True,'project':'SYNTHETIC_GUARD clinic planning test project.\nClient: SYNTHETIC_PRIVATE_ORCHID','idempotency_key':str(uuid.uuid4())}
             captured_guard=io.StringIO()
             before=len(calls)
             with contextlib.redirect_stdout(captured_guard),contextlib.redirect_stderr(captured_guard):
@@ -719,11 +723,14 @@ class PackagedHTTPTests(unittest.TestCase):
                 tables=conn.execute("select tablename from pg_catalog.pg_tables where schemaname='whatnext_private'").fetchall()
                 retained=''.join(conn.execute(sql.SQL('select coalesce(json_agg(t)::text,\'\') from whatnext_private.{} t').format(sql.Identifier(name))).fetchone()[0] for (name,) in tables)
                 self.assertNotIn('SYNTHETIC_PRIVATE_ORCHID',retained)
-            clarification={'project':'SYNTHETIC_CLARIFICATION clinic planning project.','idempotency_key':str(uuid.uuid4())}
+            clarification={'processing_acknowledged':True,'project':'SYNTHETIC_CLARIFICATION clinic planning project.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,question=post('discover',clarification,'fixture-other')
             self.assertEqual(code,200);self.assertEqual(len(question['clarifications']),1)
             self.assertEqual(calls[before:],['model'])
             continuation={**clarification,'discovery_id':question['discovery_id'],'clarification':'Synthetic staffing constraint'}
+            ack_before=len(calls)
+            self.assertEqual(post('discover',{**continuation,'processing_acknowledged':False},'fixture-other')[1]['reason'],'processing_acknowledgment_required')
+            self.assertEqual(calls[ack_before:],[])
             with psycopg.connect(DSN,sslmode='verify-full') as conn:
                 # Model a continuation that crosses both a quota day and month.
                 # The actual database clock and reservation remain authoritative;
@@ -755,7 +762,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute('select state,planning_calls,usage_status from whatnext_private.discoveries where id=%s',(question['discovery_id'],)).fetchone(),('interrupted',1,'uncertain'))
             for language in ('fr','en'):
                 before=len(prompts)
-                code,localized=post('discover',{'project':'A synthetic clinic requires scheduling support.',
+                code,localized=post('discover',{'processing_acknowledged':True,'project':'A synthetic clinic requires scheduling support.',
                     'language':language,'idempotency_key':str(uuid.uuid4())},'fixture-other')
                 self.assertEqual(code,200)
                 self.assertEqual(localized['recommendations'][0]['source_quote'],quote)
@@ -777,7 +784,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(conn.execute("select count(*) from whatnext_private.admin_audit where actor_id=%s and action='discovery_shutdown'",(self.user,)).fetchone()[0],1)
                 self.assertFalse(conn.execute('select discovery_enabled from whatnext_private.beta_settings').fetchone()[0])
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
-            shutdown_request={'project':'Synthetic scheduling shutdown boundary test.','idempotency_key':str(uuid.uuid4())}
+            shutdown_request={'processing_acknowledged':True,'project':'Synthetic scheduling shutdown boundary test.','idempotency_key':str(uuid.uuid4())}
             before=len(calls);code,denied=post('discover',shutdown_request,'fixture-other')
             self.assertEqual(code,503);self.assertEqual(len(calls),before)
             with psycopg.connect(DSN,sslmode='verify-full') as conn:

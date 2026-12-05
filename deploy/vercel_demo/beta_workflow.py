@@ -34,8 +34,10 @@ def execute(*, access_token, request, identity, ledger, model, search, digest_ke
     `identity` validates through the trusted Auth server. `ledger` methods must
     commit each operation before returning; provider adapters must not retry.
     """
-    if not isinstance(request, dict) or set(request) - {'project','history','language','idempotency_key','discovery_id','clarification'}:
+    if not isinstance(request, dict) or set(request) - {'project','history','language','idempotency_key','discovery_id','clarification','processing_acknowledged'}:
         raise Rejected('invalid_input')
+    if request.get('processing_acknowledged') is not True:
+        raise Rejected('processing_acknowledgment_required')
     project = request.get('project'); history = request.get('history', []); language = request.get('language', 'en')
     _input(project, history, language)
     if not isinstance(digest_key, bytes) or len(digest_key) < 32:

@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
         histories.append(kwargs.get('history'));return original_discover(project,**kwargs)
     def provider(url,token,body,timeout):
         if scenario['delay']:
-            gate.wait(10);scenario['delay']=False
+            gate.wait(30);scenario['delay']=False
         if scenario['fail']:
             calls.append('failed');raise OSError('synthetic provider failure')
         if 'tavily.com' in url:
@@ -57,12 +57,17 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
         return {'status':'completed','output':[{'content':[{'type':'output_text','text':json.dumps(value)}]}]}
     class Handler(api.handler):
         def do_GET(self):
-            path={'/projects':'index.html','/':'index.html','/demo.js':'demo.js','/project.js':'project.js','/style.css':'style.css'}.get(self.path)
+            path={'/projects':'index.html','/':'index.html','/demo.js':'demo.js','/project.js':'project.js','/style.css':'style.css','/translations.js':'translations.js','/bootstrap.js':'bootstrap.js'}.get(self.path)
             if self.path in ('/pdfjs/pdf.mjs','/pdfjs/pdf.worker.mjs'):path=self.path.lstrip('/')
             if not path:self.send_error(404);return
             raw=(bundle/'public'/path).read_bytes();self.send_response(200)
             self.send_header('Content-Type','text/html' if path.endswith('.html') else 'text/css' if path.endswith('.css') else 'application/javascript')
             self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+        def do_POST(self):
+            if self.path=='/api/admission':
+                raw=json.dumps({'user_id':'11111111-1111-4111-8111-111111111111','status':'admitted'}).encode()
+                self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw);return
+            super().do_POST()
     server=ThreadingHTTPServer(('127.0.0.1',8778),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
     class OfflineBrowser(Browser):
         def send(self,method,params=None):
@@ -73,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
                         'responseHeaders':[{'name':'Content-Type','value':'application/javascript'}],
                         'body':base64.b64encode((bundle/'public'/asset.lstrip('/')).read_bytes()).decode()})
             return super().send(method,params)
-    with patch.dict(os.environ,{'NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'test','TAVILY_API_KEY':'test'}),patch.object(api.online,'post_json',side_effect=provider),patch.object(api.online,'discover',side_effect=capture_discover),patch.object(api.github_ingestion,'extract',return_value={'text':'A public repository describing a synthetic scheduling app.','notice':'Repository loaded.'}):
+    with patch.dict(os.environ,{'NEXTWISE_ISOLATED_DEV_MODE':'1','NEXTWISE_ACCESS_TOKEN':'x'*32,'OPENAI_API_KEY':'test','TAVILY_API_KEY':'test'}),patch.object(api.online,'post_json',side_effect=provider),patch.object(api.online,'discover',side_effect=capture_discover),patch.object(api.github_ingestion,'extract',return_value={'text':'A public repository describing a synthetic scheduling app.','notice':'Repository loaded.'}):
         profile=Path(temp)/'chrome'
         chrome=subprocess.Popen(['C:/Program Files/Google/Chrome/Application/chrome.exe','--headless=new','--disable-gpu',
             '--no-first-run','--remote-debugging-port=9233','--user-data-dir='+str(profile),'about:blank'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -91,9 +96,15 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
                 for _ in range(100):
                     if browser.evaluate(expression): return
                     time.sleep(.1)
-                raise AssertionError(expression)
+                raise AssertionError((expression,browser.evaluate("({url:location.href,ready:document.readyState,gate:document.querySelector('#account-gate')?.textContent,scripts:[...document.scripts].map(x=>x.src)})"),browser.blocked_requests))
             def reload():
+                browser.evaluate("localStorage.setItem('nextwise.language','en')")
                 browser.call('Page.reload',{'ignoreCache':True})
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#discover')?.onclick || [...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Import earlier workspace')"):break
+                    time.sleep(.1)
+                if browser.evaluate("[...document.querySelectorAll('#account-gate button')].some(x=>x.textContent==='Import earlier workspace')"):
+                    browser.evaluate("[...document.querySelectorAll('#account-gate button')].find(x=>x.textContent==='Import earlier workspace').click()")
                 wait('!!document.querySelector("#discover")?.onclick')
             def click(scope,label):
                 return browser.evaluate('''(()=>{const e=[...document.querySelectorAll(%s+' button')].find(b=>b.textContent===%s);if(!e)throw Error('button missing');e.click();return true})()'''%(json.dumps(scope),json.dumps(label)))
@@ -104,12 +115,14 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert browser.evaluate("document.querySelector('#project-text').value.includes('museum project')")
             browser.evaluate('localStorage.clear();true');reload()
             browser.evaluate('''document.querySelector('#project-text').value='A clinic wants help with appointment scheduling.';
-                document.querySelector('#project-text').dispatchEvent(new Event('input'));document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true''')
+                document.querySelector('#project-text').dispatchEvent(new Event('input'));document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true''')
             wait("!document.querySelector('#discovery-activity').hidden")
-            assert browser.evaluate("document.querySelector('#discover').disabled && document.querySelector('#discover').textContent.startsWith('Discovering opportunities') && document.querySelector('#discovery-activity').textContent.includes('Exploring your project')")
+            assert browser.evaluate("document.querySelector('#discover').disabled && document.querySelector('#discover').textContent.startsWith('Discovering opportunities') && document.querySelector('#discovery-activity').textContent.includes('Exploring your project')"),browser.evaluate("({disabled:document.querySelector('#discover').disabled,button:document.querySelector('#discover').textContent,activity:document.querySelector('#discovery-activity').textContent,status:document.querySelector('#status').textContent,lang:window.NEXTWISE_LANGUAGE})")
             browser.evaluate("document.querySelector('#discover').onclick();true")
-            time.sleep(.2)
-            assert browser.evaluate("!document.querySelector('#discovery-activity').hidden") and len(histories)==1
+            for _ in range(100):
+                if len(histories)==1:break
+                browser.evaluate('true');time.sleep(.1)
+            assert browser.evaluate("!document.querySelector('#discovery-activity').hidden") and len(histories)==1,(histories,calls,browser.evaluate("({status:document.querySelector('#status').textContent,hidden:document.querySelector('#discovery-activity').hidden})"))
             gate.set()
             for _ in range(100):
                 if browser.evaluate('document.querySelectorAll("#recommendations article").length===1'):break
@@ -139,10 +152,10 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             wait("document.querySelector('#recommendations textarea')?.value.includes('personal note')")
             assert len(calls)==before
             # Rediscovery of the same source preserves the first discovery and user work.
-            previous=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2')).projects[0]")
-            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+            previous=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2.user.11111111-1111-4111-8111-111111111111')).projects[0]")
+            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("!document.querySelector('#discover').disabled")
-            later=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2')).projects[0]")
+            later=browser.evaluate("JSON.parse(localStorage.getItem('nextwise.online.workspace.v2.user.11111111-1111-4111-8111-111111111111')).projects[0]")
             assert later['latestDiscoveryAt'] != previous['latestDiscoveryAt']
             assert later['records'][0]['discoveredAt'] == previous['records'][0]['discoveredAt']
             assert later['records'][0]['rediscoveredAt'] == later['latestDiscoveryAt']
@@ -159,12 +172,12 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert len(calls)==before
             # A fresh successful discovery keeps the previously saved opportunity.
             scenario['variant']=1
-            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("document.querySelector('#recommendations article h2')?.textContent.includes('Second tool')")
             assert histories[-1][0]['decision']=='explore' and histories[-1][0]['source_url']=='https://example.com/source0'
             assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool') && !document.querySelector('#recommendations img')")
             scenario['fail']=True
-            browser.evaluate("document.querySelector('#discover').click();true")
+            browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("document.querySelector('#status').textContent.includes('could not complete')")
             assert browser.evaluate("document.querySelector('#recommendations article h2').textContent.includes('Second tool') && document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
             reload()
@@ -173,30 +186,30 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             scenario['fail']=False
             for mode in ('clarify','invalid','zero'):
                 scenario['mode']=mode
-                browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+                browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
                 wait("!document.querySelector('#discover').disabled")
                 assert browser.evaluate("document.querySelector('#discovery-activity').hidden && document.querySelector('#discover').textContent==='Discover AI opportunities'")
                 assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
             scenario['mode']='normal'
-            browser.evaluate("document.querySelector('#discover').click();true")
+            browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("!document.querySelector('#discover').disabled && !!document.querySelector('#recommendations article')")
             # Exercise the same cleanup path for interruption, timeout and storage failure.
             for failure in ('network','timeout'):
-                browser.evaluate("window.realFetch=window.fetch;window.fetch=()=>Promise.reject(new DOMException('synthetic',%s));document.querySelector('#discover').click();true" % json.dumps('AbortError' if failure=='timeout' else 'NetworkError'))
+                browser.evaluate("window.realFetch=window.fetch;window.fetch=()=>Promise.reject(new DOMException('synthetic',%s));document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true" % json.dumps('AbortError' if failure=='timeout' else 'NetworkError'))
                 wait("!document.querySelector('#discover').disabled")
                 assert browser.evaluate("document.querySelector('#discovery-activity').hidden && !!document.querySelector('#recommendations article')")
                 browser.evaluate("window.fetch=window.realFetch;true")
-            browser.evaluate("window.realSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError')};document.querySelector('#discover').click();true")
+            browser.evaluate("window.realSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError')};document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("!document.querySelector('#discover').disabled")
             assert browser.evaluate("document.querySelector('#discovery-activity').hidden && document.querySelector('#status').textContent.includes('not saved') && !!document.querySelector('#recommendations article')")
             browser.evaluate("Storage.prototype.setItem=window.realSet;true")
             browser.call('Emulation.setEmulatedMedia',{'features':[{'name':'prefers-reduced-motion','value':'reduce'}]})
-            assert browser.evaluate("getComputedStyle(document.querySelector('.activity-thread')).animationName==='none'")
+            assert browser.evaluate("getComputedStyle(document.querySelector('.activity-lens')).animationName==='none'")
             browser.call('Emulation.setEmulatedMedia',{'features':[]})
             # Projects have independent decisions and remain switchable after navigation.
             browser.evaluate("document.querySelector('#new-project').click();document.querySelector('#project-text').value='A different project describes an art museum collection.';document.querySelector('#project-text').dispatchEvent(new Event('input'));true")
             assert browser.evaluate("!document.querySelector('#workspace-content').textContent.includes('Synthetic appointment tool')")
-            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#discover').click();true")
+            browser.evaluate("document.querySelector('#access-code').value='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click();true")
             wait("!!document.querySelector('#recommendations article')")
             assert histories[-1]==[]
             browser.evaluate("document.querySelector('#project-select').selectedIndex=0;document.querySelector('#project-select').dispatchEvent(new Event('change'));true")
@@ -219,8 +232,8 @@ with tempfile.TemporaryDirectory(prefix='nextwise-online-browser-',ignore_cleanu
             assert browser.evaluate("document.querySelector('#intelligence-field') && document.querySelector('.signature-figure').classList.contains('field-ready')")
             browser.call('Emulation.setDeviceMetricsOverride',{'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
             assert browser.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
-            browser.evaluate("localStorage.setItem('nextwise.online.workspace.v2','{malformed');true");reload()
-            assert browser.evaluate("document.querySelector('#status').textContent.includes('could not be read') && localStorage.getItem('nextwise.online.workspace.v2')==='{malformed'")
+            browser.evaluate("localStorage.setItem('nextwise.online.workspace.v2.user.11111111-1111-4111-8111-111111111111','{malformed');true");reload()
+            assert browser.evaluate("document.querySelector('#status').textContent.includes('could not be read') && localStorage.getItem('nextwise.online.workspace.v2.user.11111111-1111-4111-8111-111111111111')==='{malformed'")
             assert not browser.blocked_requests
             print('PASS: packaged browser lifecycle, migration, reload, history, isolation, quota, TXT, PDF, GitHub and simulated discovery')
         finally:

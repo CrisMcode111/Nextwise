@@ -17,6 +17,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
 from build_online_mvp import build
 from check_nextwise_browser import Browser
+from public_demo_browser import pdf_fixture
 
 USER='11111111-1111-4111-8111-111111111111'
 release=threading.Event()
@@ -24,6 +25,9 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     bundle=Path(temp)/'bundle';build(bundle)
     fixed_workspace_messages=sorted(set(re.findall(r"tr\('([^']*)'\)",(bundle/'public/demo.js').read_text(encoding='utf-8'))))
     class Handler(SimpleHTTPRequestHandler):
+        # Keep connections alive while Chrome consumes the complete large admin
+        # script; the HTTP/1.0 fixture intermittently reset the final bytes.
+        protocol_version='HTTP/1.1'
         billing_request=None
         privacy_request=None
         export_decision=None
@@ -94,6 +98,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                     code=503;value={'message':'Discovery is unavailable.'}
                 elif 'SYNTHETIC_GUARD' in json.loads(body)['project']:
                     code=422;value={'reason':'search_query_blocked','message':'synthetic server message'}
+                elif 'SYNTHETIC_CLARIFICATION_ACK' in json.loads(body)['project'] and 'clarification' not in json.loads(body):
+                    value={'discovery_id':USER,'understanding':'Synthetic project','clarifications':['Synthetic question?'],'recommendations':[]}
                 else:
                     release.wait(5);value={'discovery_id':USER,'understanding':'Synthetic project','clarifications':[],'recommendations':[
                                        {'innovation':'Synthetic opportunity','source_url':'https://example.com/evidence',
@@ -114,8 +120,28 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             except Exception: time.sleep(.15)
         if not pages: raise RuntimeError('Chrome debugging endpoint unavailable')
         browser=Browser(next(p['webSocketDebuggerUrl'] for p in pages if p['type']=='page'))
-        browser.call('Page.enable');browser.call('Runtime.enable')
-        browser.call('Page.addScriptToEvaluateOnNewDocument',{'source':"window.__testErrors=[];addEventListener('error',e=>window.__testErrors.push(String(e.message)+' '+String(e.filename)+':'+e.lineno));"})
+        browser.call('Page.enable');browser.call('Runtime.enable');browser.call('Network.enable')
+        browser.call('Page.addScriptToEvaluateOnNewDocument',{'source':"window.__testErrors=[];window.__testScripts=[];addEventListener('error',e=>window.__testErrors.push(String(e.message)+' '+String(e.filename)+':'+e.lineno),true);addEventListener('load',e=>{if(e.target instanceof HTMLScriptElement)window.__testScripts.push(e.target.src)},true);"})
+        if os.environ.get('NEXTWISE_ADMIN_NAVIGATION_TEST')=='1':
+            browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/index.html'%server.server_port})
+            for _ in range(100):
+                if browser.evaluate("location.pathname==='/index.html'"):break
+                time.sleep(.1)
+            browser.evaluate("localStorage.setItem('nextwise.language','fr')")
+            for attempt in range(12):
+                browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/index.html'%server.server_port})
+                for _ in range(100):
+                    if browser.evaluate("!!document.querySelector('#discover')?.onclick"):break
+                    time.sleep(.1)
+                else:raise AssertionError((attempt,'workspace did not load'))
+                browser.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'nextwise.session.change'}))")
+                browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/admin.html'%server.server_port})
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
+                    time.sleep(.1)
+                else:raise AssertionError((attempt,browser.evaluate("({url:location.href,ready:document.readyState,title:document.title,status:document.querySelector('#admin-status')?.textContent,errors:window.__testErrors,resources:performance.getEntriesByType('resource').map(e=>({name:e.name,status:e.responseStatus}))})")))
+            print('PASS: 12 workspace-to-administration navigations in French')
+            raise SystemExit(0)
         def verify_admin_errors(language):
             scenarios=[
                 ('/api/admin/users-page','Load users','Charger les utilisateurs','Users could not be loaded.','Impossible de charger les utilisateurs.',False),
@@ -322,6 +348,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             time.sleep(.1)
         assert browser.evaluate("!document.querySelector('.assistant-layout').hidden")
         assert browser.evaluate("window.NEXTWISE_WORKSPACE_KEY==='nextwise.online.workspace.v2.user.%s'"%USER)
+        assert browser.evaluate("!document.querySelector('#processing-acknowledgment').checked && document.querySelector('#processing-disclosure').textContent.includes('clarification answers') && document.querySelector('#processing-disclosure').textContent.includes('cannot identify every')")
+        browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click()")
+        assert browser.evaluate("document.querySelector('#status').textContent==='Acknowledge external processing before discovery.'")
+        assert Handler.discovery_languages==[]
+        browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true")
         browser.evaluate("document.querySelector('#project-text').value='A synthetic clinic requires scheduling support.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click();")
         for _ in range(30):
             if browser.evaluate("!document.querySelector('#discovery-activity').hidden"):break
@@ -332,6 +363,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("getComputedStyle(document.querySelector('.activity-lens')).animationName==='none'")
         browser.call('Emulation.setDeviceMetricsOverride',{'width':390,'height':844,'deviceScaleFactor':1,'mobile':True})
         assert browser.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1")
+        assert browser.evaluate("document.querySelector('#processing-acknowledgment').labels.length===1 && document.querySelector('#processing-acknowledgment').getBoundingClientRect().width<40")
         browser.evaluate("document.querySelector('#discovery-activity').scrollIntoView({block:'center'})")
         shot=Path(tempfile.gettempdir())/'whatnext-beta-activity-review.png'
         shot.write_bytes(base64.b64decode(browser.call('Page.captureScreenshot',{'format':'png'})['data']))
@@ -352,13 +384,76 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                         except RuntimeError: pass
                         time.sleep(.1)
                     else: raise AssertionError('French workspace did not load')
+                # Imported content remains in scope of the same unchecked consent.
+                browser.evaluate("(()=>{document.querySelector('#processing-acknowledgment').checked=false;const f=document.querySelector('#project-file'),d=new DataTransfer();d.items.add(new File(['A synthetic imported scheduling project.'],'project.txt',{type:'text/plain'}));f.files=d.files;f.dispatchEvent(new Event('change'))})()")
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#project-text').value==='A synthetic imported scheduling project.' && !document.querySelector('#discover').disabled"):break
+                    time.sleep(.1)
+                else: raise AssertionError((language,'TXT import'))
+                before=len(Handler.discovery_languages)
+                browser.evaluate("document.querySelector('#discover').click()")
+                assert len(Handler.discovery_languages)==before
+                pdf=base64.b64encode(pdf_fixture('A synthetic PDF scheduling project.')).decode()
+                browser.evaluate("(()=>{const p=Uint8Array.from(atob(%s),c=>c.charCodeAt(0)),f=document.querySelector('#project-file'),d=new DataTransfer();d.items.add(new File([p],'project.pdf',{type:'application/pdf'}));f.files=d.files;f.dispatchEvent(new Event('change'))})()"%json.dumps(pdf))
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#project-text').value.includes('A synthetic PDF scheduling project.') && !document.querySelector('#discover').disabled"):break
+                    time.sleep(.1)
+                else: raise AssertionError((language,'PDF import'))
+                browser.evaluate("document.querySelector('#github-url').value='https://github.com/example/project';document.querySelector('#read-github').click()")
+                for _ in range(100):
+                    if browser.evaluate("document.querySelector('#project-text').value.includes('synthetic public clinic scheduling repository') && !document.querySelector('#discover').disabled"):break
+                    time.sleep(.1)
+                else: raise AssertionError((language,'GitHub import'))
+                browser.evaluate("document.querySelector('#discover').click()")
+                assert len(Handler.discovery_languages)==before
+                browser.evaluate("document.querySelector('#processing-acknowledgment').focus()")
+                browser.call('Input.dispatchKeyEvent',{'type':'keyDown','key':' ','code':'Space','windowsVirtualKeyCode':32})
+                browser.call('Input.dispatchKeyEvent',{'type':'keyUp','key':' ','code':'Space','windowsVirtualKeyCode':32})
+                assert browser.evaluate("document.querySelector('#processing-acknowledgment').checked")
                 browser.evaluate("document.querySelector('#project-text').value='SYNTHETIC_GUARD private fixture for scheduling.'; document.querySelector('#project-text').dispatchEvent(new Event('input')); document.querySelector('#discover').click()")
                 for _ in range(100):
                     if browser.evaluate("document.querySelector('#status').textContent.startsWith(%s)"%json.dumps(expected,ensure_ascii=False)): break
                     time.sleep(.1)
                 else: raise AssertionError((language,browser.evaluate("document.querySelector('#status').textContent")))
                 assert browser.evaluate("document.querySelector('#recommendations').textContent.includes('Synthetic opportunity') && !document.querySelector('#status').textContent.includes('synthetic server message')")
+                if language=='en':
+                    browser.evaluate("[...document.querySelectorAll('#recommendations button')].find(x=>x.textContent==='Remember').click()")
+                else:
+                    assert browser.evaluate("document.querySelector('#workspace-content').textContent.includes('Synthetic opportunity')")
+                explore='Explorer' if language=='fr' else 'Explore'
+                browser.evaluate("[...document.querySelectorAll('#recommendations button')].find(x=>x.textContent===%s).click()"%json.dumps(explore))
+                if language=='fr':
+                    assert browser.evaluate("document.querySelector('#recommendations .exploration textarea').value==='Synthetic notes: café & original'")
+                browser.evaluate("document.querySelector('#recommendations details.lens-details').open=true;document.querySelector('#recommendations .exploration textarea').value='Synthetic notes: café & original';document.querySelector('#recommendations .exploration select').value='investigating'")
+                save='Enregistrer les notes et l’avancement' if language=='fr' else 'Save notes and progress'
+                browser.evaluate("[...document.querySelectorAll('#recommendations button')].find(x=>x.textContent===%s).click()"%json.dumps(save,ensure_ascii=False))
+                assert browser.evaluate("document.querySelector('#recommendations .exploration textarea').value==='Synthetic notes: café & original' && document.querySelector('#recommendations blockquote').textContent==='Publication date: not verified.'")
+                dismiss='Écarter' if language=='fr' else 'Dismiss'
+                undo='Annuler le rejet' if language=='fr' else 'Undo dismissal'
+                browser.evaluate("[...document.querySelectorAll('#recommendations button')].find(x=>x.textContent===%s).click()"%json.dumps(dismiss,ensure_ascii=False))
+                browser.evaluate("[...document.querySelectorAll('#workspace-content button')].find(x=>x.textContent===%s).click()"%json.dumps(undo,ensure_ascii=False))
+                assert browser.evaluate("document.querySelector('#recommendations .exploration textarea').value==='Synthetic notes: café & original'")
+                novelty=[('recent_development','Recent development (source claim; not independently verified)','Développement récent (selon la source ; non vérifié indépendamment)'),
+                         ('established_opportunity','Established opportunity','Piste établie'),('novelty_unverified','Novelty not established','Nouveauté non établie')]
+                for code,en_label,fr_label in novelty:
+                    browser.evaluate("current().records.find(r=>current().latest.includes(r.id)).item.novelty_status=%s;render()"%json.dumps(code))
+                    assert browser.evaluate("document.querySelector('#recommendations article .meta').textContent===%s"%json.dumps(fr_label if language=='fr' else en_label,ensure_ascii=False))
             assert Handler.discovery_languages==['en','en','fr']
+            assert browser.evaluate("!localStorage.getItem(window.NEXTWISE_WORKSPACE_KEY).includes('processing_acknowledged')")
+            browser.evaluate("document.querySelector('#project-text').value='SYNTHETIC_CLARIFICATION_ACK scheduling project.';document.querySelector('#project-text').dispatchEvent(new Event('input'));document.querySelector('#discover').click()")
+            for _ in range(100):
+                if browser.evaluate("!!document.querySelector('#clarification-answer')"):break
+                time.sleep(.1)
+            else: raise AssertionError('Clarification input did not appear')
+            before=len(Handler.discovery_languages)
+            browser.evaluate("document.querySelector('#clarification-answer').value='Synthetic answer';document.querySelector('#processing-acknowledgment').checked=false;document.querySelector('#discover').click()")
+            assert browser.evaluate("document.querySelector('#status').textContent==='Confirmez le traitement externe avant la recherche.'")
+            assert len(Handler.discovery_languages)==before
+            browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true;document.querySelector('#discover').click()")
+            for _ in range(100):
+                if len(Handler.discovery_languages)>before:break
+                time.sleep(.1)
+            else: raise AssertionError('Acknowledged clarification was not sent')
             print('PASS: packaged English and French query rejection preserves prior results')
             raise SystemExit(0)
         browser.evaluate("document.querySelector('#language-select').value='fr'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
@@ -369,6 +464,11 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
                 pass  # The execution context can be replaced during reload.
             time.sleep(.1)
         assert browser.evaluate("document.querySelector('#discover').textContent === 'Découvrir des pistes IA'")
+        assert browser.evaluate("!document.querySelector('#processing-acknowledgment').checked && document.querySelector('#processing-disclosure').textContent.includes('précisions') && document.querySelector('#processing-disclosure').textContent.includes('détails sensibles reformulés')")
+        browser.evaluate("document.querySelector('#discover').click()")
+        assert browser.evaluate("document.querySelector('#status').textContent==='Confirmez le traitement externe avant la recherche.'")
+        assert Handler.discovery_languages==['en']
+        browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true")
         untranslated=browser.evaluate("%s.filter(x=>window.WhatNextI18n.ui(x)===x)"%json.dumps(fixed_workspace_messages,ensure_ascii=False))
         assert set(untranslated) <= {'Source','Active'}, untranslated
         assert browser.evaluate("document.querySelector('#intelligence-field').getAttribute('aria-label').startsWith('Le champ d’intelligence') && document.querySelector('footer a').textContent === 'Informations légales'")
@@ -436,7 +536,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         for _ in range(300):
             if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("fetch('/admin.js').then(r=>r.text()).then(s=>{let syntax;try{new Function(s);syntax='ok'}catch(e){syntax=String(e)};return {title:document.querySelector('#admin-title').textContent,documentTitle:document.title,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,errors:window.__testErrors,syntax,resources:performance.getEntriesByType('resource').map(e=>({name:e.name,status:e.responseStatus})),scripts:[...document.scripts].map(x=>x.src)}})")
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), (browser.evaluate("fetch('/admin.js').then(r=>r.text()).then(s=>{let syntax;try{new Function(s);syntax='ok'}catch(e){syntax=String(e)};return {title:document.querySelector('#admin-title').textContent,documentTitle:document.title,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,errors:window.__testErrors,loaded:window.__testScripts,syntax,resources:performance.getEntriesByType('resource').map(e=>({name:e.name,status:e.responseStatus,size:e.encodedBodySize})),scripts:[...document.scripts].map(x=>x.src)}})"),browser.network_failures)
         assert browser.evaluate("['Contrôles et capacité','Accès et utilisation','Données de coût enregistrées','Relevés de facturation des fournisseurs','Avis facultatifs','Examen des dossiers','Dossiers d’évolution','Export des données du compte','Suppression des données applicatives du compte','Conservation des avis','Historique administratif'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
         browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
@@ -549,6 +649,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         assert browser.evaluate("document.querySelector('footer a').textContent === 'Legal information'")
         assert browser.evaluate("%s.every(x=>window.WhatNextI18n.ui(x)===x)"%json.dumps(fixed_workspace_messages,ensure_ascii=False))
         assert browser.evaluate("document.querySelector('#discover').textContent==='Discover AI opportunities' && document.querySelector('#project-text').value.includes('SYNTHETIC_GUARD') && document.querySelector('#recommendations').textContent.includes('Share optional feedback')")
+        browser.evaluate("document.querySelector('#processing-acknowledgment').checked=true")
         verify_workspace_errors('en')
         browser.evaluate("document.querySelector('#recommendations details.lens-details').open=true")
         assert browser.evaluate("document.querySelector('#recommendations blockquote').textContent === 'Publication date: not verified.'")

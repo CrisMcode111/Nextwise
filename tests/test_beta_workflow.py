@@ -30,6 +30,20 @@ class Ledger:
     def finish(self,user,discovery,attempt,lease,outcome): self.state=outcome; return True
 
 
+@pytest.mark.parametrize('ack', [None, False, 'true', 1])
+@pytest.mark.parametrize('continuation', [False, True])
+def test_processing_acknowledgment_required_before_identity_or_provider(ack, continuation):
+    calls=[]; ledger=Ledger()
+    request={'project':'A synthetic clinic requires scheduling support.', 'idempotency_key':str(uuid4())}
+    if ack is not None: request['processing_acknowledged']=ack
+    if continuation: request.update(discovery_id=str(uuid4()),clarification='Synthetic answer')
+    with pytest.raises(beta_workflow.Rejected, match='processing_acknowledgment_required'):
+        beta_workflow.execute(access_token='fixture',request=request,identity=lambda _:calls.append('identity'),
+            ledger=ledger,model=lambda *a:calls.append('model'),search=lambda *a:calls.append('search'),
+            digest_key=b'x'*32,engine_version='fixture')
+    assert calls==[] and ledger.state=='new' and ledger.stages==[]
+
+
 def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate():
     user=str(uuid4()); ledger=Ledger(); calls=[]
     def identity(token):
@@ -46,7 +60,7 @@ def test_offline_verified_identity_to_authorized_provider_stages_and_duplicate()
     def search(query,timeout):
         calls.append('search')
         return {'results':[{'url':'https://example.com/evidence','content':QUOTE}]}
-    request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
+    request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
     args=dict(access_token='session-fixture',request=request,identity=identity,ledger=ledger,model=model,search=search,
               digest_key=b'x'*32,engine_version='fixture')
     result=beta_workflow.execute(**args)
@@ -76,7 +90,7 @@ def test_fewer_than_three_supported_recommendations_do_not_create_count_signal(c
         return {'results':[{'url':f'https://example.com/evidence/{i}', 'content':QUOTE,
                             'published_date':'2025-01-01'} for i in range(2)]}
     result=beta_workflow.execute(access_token='fixture',
-        request={'project':'A synthetic clinic needs appointment scheduling support.', 'idempotency_key':str(uuid4())},
+        request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.', 'idempotency_key':str(uuid4())},
         identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
         digest_key=b'x'*32,engine_version='fixture')
     assert len(result['recommendations'])==count
@@ -102,7 +116,7 @@ def test_execution_signals_compare_only_observable_metadata_and_references(confl
         return {'results':[{'url':'https://example.com/evidence','content':QUOTE,
                             'published_date':'2025-02-01' if conflicting and search_count==2 else '2025-01-01'}]}
     result=beta_workflow.execute(access_token='fixture',
-        request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+        request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
         identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
         digest_key=b'x'*32,engine_version='fixture')
     assert len(result['recommendations'])==1
@@ -116,7 +130,7 @@ def test_unauthorized_or_storage_failure_has_no_provider_calls():
     def provider(*args): calls.append(args); raise AssertionError('provider called')
     class Closed(Ledger):
         def reserve(self,*args): return ('quota_exhausted',None,None)
-    request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
+    request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
     with pytest.raises(beta_workflow.Rejected, match='quota_exhausted'):
         beta_workflow.execute(access_token='fixture',request=request,identity=lambda _:str(uuid4()),ledger=Closed(),
                               model=provider,search=provider,digest_key=b'x'*32,engine_version='fixture')
@@ -156,7 +170,7 @@ def test_pre_execution_rejections_make_no_paid_calls(scenario):
         if scenario=='identity_outage': raise ConnectionError('fixture')
         return 'not-a-uuid' if scenario=='invalid_identity' else user
     def provider(*args): calls.append(args); raise AssertionError('provider called')
-    request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
+    request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())}
     if scenario=='invalid_project': request['project']='short'
     if scenario=='invalid_language': request['language']='other'
     if scenario=='invalid_idempotency': request['idempotency_key']='not-a-uuid'
@@ -185,7 +199,7 @@ def test_later_stage_rejection_makes_no_further_paid_calls(blocked_stage,expecte
         calls.append('search');return {'results':[{'url':'https://example.com/evidence','content':QUOTE}]}
     with pytest.raises((beta_workflow.Rejected,ConnectionError)):
         beta_workflow.execute(access_token='fixture',
-            request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+            request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
             identity=lambda _:str(uuid4()),ledger=StageGuard(),model=model,search=search,
             digest_key=b'x'*32,engine_version='fixture')
     assert calls==expected_calls
@@ -197,7 +211,7 @@ def test_provider_timeout_stops_later_calls_and_marks_failure():
     def search(*args): calls.append('search');raise AssertionError('unexpected search')
     with pytest.raises(TimeoutError):
         beta_workflow.execute(access_token='fixture',
-            request={'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
+            request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.','idempotency_key':str(uuid4())},
             identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
             digest_key=b'x'*32,engine_version='fixture')
     assert calls==['planning'] and ledger.state=='failed'
@@ -228,7 +242,7 @@ def test_reported_usage_is_recorded_even_if_model_output_fails():
     ledger=UsageLedger()
     def failed_model(*args): raise ValueError('invalid synthetic response')
     with pytest.raises(ValueError,match='invalid synthetic response'):
-        beta_workflow.execute(access_token='fixture',request={'project':'A synthetic clinic needs appointment scheduling support.',
+        beta_workflow.execute(access_token='fixture',request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.',
             'idempotency_key':str(uuid4())},identity=lambda _:str(uuid4()),ledger=ledger,model=failed_model,
             search=lambda *args:None,digest_key=b'x'*32,engine_version='fixture',model_usage=lambda:(120,40,None))
     assert ledger.reports==[('planning',(120,40,None))]
@@ -242,7 +256,7 @@ def test_usage_write_rejection_stops_subsequent_provider_calls():
     def model(*args): calls.append('model'); return {'understanding':'Synthetic','clarifications':[],'queries':['synthetic research']}
     def search(*args): calls.append('search'); raise AssertionError('search must not run')
     with pytest.raises(beta_workflow.Rejected,match='accounting_unavailable'):
-        beta_workflow.execute(access_token='fixture',request={'project':'A synthetic clinic needs appointment scheduling support.',
+        beta_workflow.execute(access_token='fixture',request={'processing_acknowledged':True,'project':'A synthetic clinic needs appointment scheduling support.',
             'idempotency_key':str(uuid4())},identity=lambda _:str(uuid4()),ledger=ledger,model=model,search=search,
             digest_key=b'x'*32,engine_version='fixture',model_usage=lambda:(None,None,None))
     assert calls==['model'] and ledger.state=='failed'

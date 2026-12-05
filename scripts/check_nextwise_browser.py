@@ -17,7 +17,7 @@ class Browser:
     def __init__(self,ws):
         self.ws=websocket.create_connection(ws,timeout=150,suppress_origin=True)
         self.counter=0;self.fixture=None;self.api_id=None;self.errors=0
-        self.allowed_origin=None;self.blocked_requests=[];self.request_log=[]
+        self.allowed_origin=None;self.blocked_requests=[];self.request_log=[];self.network_failures=[]
 
     def send(self,method,params=None):
         self.counter+=1
@@ -43,13 +43,16 @@ class Browser:
             if msg.get('method')=='Network.responseReceived' and msg['params']['response']['url'].endswith('/api/load'):
                 self.api_id=msg['params']['requestId']
             if msg.get('method')=='Runtime.exceptionThrown':self.errors+=1
+            if msg.get('method')=='Network.loadingFailed':self.network_failures.append(msg['params'])
             if msg.get('id')==identity:
                 if 'error' in msg:raise RuntimeError('CDP command failed: '+method)
                 return msg.get('result',{})
 
     def evaluate(self,js):
         result=self.call('Runtime.evaluate',{'expression':js,'returnByValue':True,'awaitPromise':True})
-        if 'exceptionDetails' in result:raise RuntimeError('Browser assertion/evaluation failed')
+        if 'exceptionDetails' in result:
+            details=result['exceptionDetails']
+            raise RuntimeError('Browser assertion/evaluation failed: '+str(details.get('exception',{}).get('description') or details.get('text','unknown')))
         return result['result'].get('value')
 
     def screenshot(self,name):
