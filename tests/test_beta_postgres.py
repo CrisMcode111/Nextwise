@@ -56,7 +56,7 @@ class BetaPostgresTests(unittest.TestCase):
         begin;
         do $$
         declare u uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
-          d uuid; c uuid:=gen_random_uuid(); new_case uuid:=gen_random_uuid(); first_request uuid; second_request uuid; page jsonb; fingerprint text;
+          d uuid; f uuid; c uuid:=gen_random_uuid(); new_case uuid:=gen_random_uuid(); first_request uuid; second_request uuid; page jsonb; fingerprint text;
         begin
           insert into auth.users(id) values(u),(reviewer),(other_user);
           insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(u,u,'admitted'),(other_user,other_user,'admitted');
@@ -65,9 +65,16 @@ class BetaPostgresTests(unittest.TestCase):
           insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation)
             values(c,'evidence','synthetic','export-fixture','SUBJECT and OTHER');
           insert into whatnext_private.case_quotation_refs values(c,d,1);
+          insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key,created_at)
+            values(d,u,'reason','valuable','export-fixture',gen_random_uuid(),clock_timestamp()-interval '91 days') returning id into f;
+          insert into whatnext_private.case_feedback_refs values(c,f);
           first_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
           second_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
           if first_request is null or first_request=second_request then raise exception 'request creation failed'; end if;
+          perform whatnext_private.admin_expire_feedback(reviewer);
+          if not exists(select 1 from whatnext_private.feedback_events where id=f)
+            or not exists(select 1 from whatnext_private.case_feedback_refs where feedback_id=f) then
+            raise exception 'export review evidence was removed'; end if;
           if whatnext_private.admin_privacy_export_page(other_user,first_request,null,null,true) is not null
             or whatnext_private.admin_privacy_export_text(other_user,first_request,'case',c) is not null then
             raise exception 'cross-subject access'; end if;
