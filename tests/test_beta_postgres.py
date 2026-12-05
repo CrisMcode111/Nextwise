@@ -179,6 +179,9 @@ class BetaPostgresTests(unittest.TestCase):
           first_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
           second_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
           if first_request is null or first_request=second_request then raise exception 'request creation failed'; end if;
+          if whatnext_private.admin_erase_account_batch(reviewer,u)->>'status'<>'pending_export'
+            or exists(select 1 from whatnext_private.beta_users where user_id=u and (status<>'admitted' or erasure_requested_at is not null)) then
+            raise exception 'erasure disrupted pending export'; end if;
           perform whatnext_private.admin_expire_feedback(reviewer);
           if not exists(select 1 from whatnext_private.feedback_events where id=f)
             or not exists(select 1 from whatnext_private.case_feedback_refs where feedback_id=f) then
@@ -213,6 +216,7 @@ class BetaPostgresTests(unittest.TestCase):
           if whatnext_private.admin_privacy_export_decide(reviewer,u,first_request,'case',c,'Synthetic decision',current_date+1,fingerprint,'SUBJECT') then
             raise exception 'stale decision accepted'; end if;
           if not whatnext_private.admin_dispose_privacy_export(reviewer,u,first_request,'Synthetic request closed') then raise exception 'disposal failed'; end if;
+          if whatnext_private.admin_erase_account_batch(reviewer,u)->>'status'<>'pending_export' then raise exception 'second export did not block erasure'; end if;
           if whatnext_private.admin_privacy_export_page(u,first_request,null,null,false) is not null then raise exception 'disposed request available'; end if;
           perform whatnext_private.admin_expire_feedback(reviewer);
           if not exists(select 1 from whatnext_private.feedback_events where id=f) then raise exception 'other request did not protect feedback'; end if;

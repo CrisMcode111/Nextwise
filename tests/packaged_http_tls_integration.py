@@ -469,6 +469,13 @@ class PackagedHTTPTests(unittest.TestCase):
             code,created=post('admin_export_start',{'user_id':target});self.assertEqual(code,200)
             request_id=created['request_id']
             code,second=post('admin_export_start',{'user_id':target});self.assertEqual(code,200)
+            self.assertEqual(post('admin_erase_account',{'user_id':target}),(200,{'status':'pending_export','removed':0}))
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select status,erasure_requested_at from whatnext_private.beta_users where user_id=%s',(target,)).fetchone(),('admitted',None))
+                conn.execute("update whatnext_private.feedback_events set created_at=clock_timestamp()-interval '91 days' where user_id=%s",(target,))
+            self.assertEqual(post('admin_expire_feedback',None)[0],200)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                self.assertEqual(conn.execute('select count(*) from whatnext_private.feedback_events where user_id=%s',(target,)).fetchone()[0],102)
             review_export={'user_id':target,'request_id':request_id,'after_time':None,'after_user':None,'disclose':False}
             self.assertEqual(post('admin_export_review',review_export,'fixture-other')[0],403)
             self.assertEqual(post('admin_export_review',{**review_export,'user_id':self.other})[0],404)
@@ -494,6 +501,7 @@ class PackagedHTTPTests(unittest.TestCase):
             disposal={'user_id':target,'request_id':request_id,'reason':'Synthetic request completed'}
             self.assertEqual(post('admin_export_dispose',disposal,'fixture-other')[0],403)
             self.assertEqual(post('admin_export_dispose',disposal),(200,{'disposed':True}))
+            self.assertEqual(post('admin_erase_account',{'user_id':target}),(200,{'status':'pending_export','removed':0}))
             self.assertEqual(post('admin_export_review',review_export)[0],404)
             self.assertEqual(post('admin_export_dispose',{**disposal,'request_id':second['request_id']}),(200,{'disposed':True}))
             with psycopg.connect(DSN,sslmode='verify-full') as conn:

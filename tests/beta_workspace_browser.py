@@ -227,6 +227,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             scenarios=[
                 ('/api/admin/erase-account','Erase account application data','Supprimer les données applicatives du compte',
                  [('more','More feedback remains; repeat the operation.','Des avis restent à supprimer ; répétez l’opération.'),
+                  ('pending_export','An export request is still open; complete or dispose it before erasure.','Une demande d’exportation est encore ouverte ; terminez-la ou clôturez-la avant la suppression.'),
                   ('pending_execution','An execution is still active; retry after it ends or is reconciled.','Une exécution est encore active ; réessayez après sa fin ou sa réconciliation.'),
                   ('pending_review','Shared investigation material requires review; erasure is not complete.','Les éléments d’enquête partagés nécessitent un examen ; la suppression n’est pas terminée.'),
                   ('pending_retention','A retention hold prevents erasure.','Une mesure de conservation empêche la suppression.'),
@@ -415,7 +416,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         for _ in range(300):
             if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("({title:document.querySelector('#admin-title').textContent,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,errors:window.__testErrors,scripts:[...document.scripts].map(x=>x.src)})")
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("fetch('/admin.js').then(r=>r.text()).then(s=>{let syntax;try{new Function(s);syntax='ok'}catch(e){syntax=String(e)};return {title:document.querySelector('#admin-title').textContent,documentTitle:document.title,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,errors:window.__testErrors,syntax,resources:performance.getEntriesByType('resource').map(e=>({name:e.name,status:e.responseStatus})),scripts:[...document.scripts].map(x=>x.src)}})")
         assert browser.evaluate("['Contrôles et capacité','Accès et utilisation','Données de coût enregistrées','Relevés de facturation des fournisseurs','Avis facultatifs','Examen des dossiers','Dossiers d’évolution','Export des données du compte','Suppression des données applicatives du compte','Conservation des avis','Historique administratif'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
         browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
