@@ -51,6 +51,46 @@ class BetaPostgresTests(unittest.TestCase):
     def sql(self, sql, check=True):
         return self.exec_sql(self.database, sql, check)
 
+    def test_independent_privacy_export_requests(self):
+        self.sql("""
+        do $$
+        declare u uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
+          d uuid; c uuid:=gen_random_uuid(); first_request uuid; second_request uuid; page jsonb; fingerprint text;
+        begin
+          insert into auth.users(id) values(u),(reviewer),(other_user);
+          insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(u,u,'admitted'),(other_user,other_user,'admitted');
+          insert into whatnext_private.discoveries(user_id,idempotency_key,request_digest,quota_day,quota_month,engine_version,language,state)
+            values(u,gen_random_uuid(),decode(repeat('ab',32),'hex'),current_date,date_trunc('month',current_date)::date,'export-fixture','en','completed') returning id into d;
+          insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation)
+            values(c,'evidence','synthetic','export-fixture','SUBJECT and OTHER');
+          insert into whatnext_private.case_quotation_refs values(c,d,1);
+          first_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
+          second_request:=whatnext_private.admin_start_privacy_export(reviewer,u);
+          if first_request is null or first_request=second_request then raise exception 'request creation failed'; end if;
+          if whatnext_private.admin_privacy_export_page(other_user,first_request,null,null,true) is not null
+            or whatnext_private.admin_privacy_export_text(other_user,first_request,'case',c) is not null then
+            raise exception 'cross-subject access'; end if;
+          page:=whatnext_private.admin_privacy_export_page(u,first_request,null,null,false);
+          if jsonb_array_length(page)<>1 or page->0->>'status'<>'pending_review' then raise exception 'inventory failed: %',page; end if;
+          fingerprint:=page->0->>'fingerprint';
+          if not whatnext_private.admin_privacy_export_decide(reviewer,u,first_request,'case',c,'Synthetic decision',current_date+1,fingerprint,'SUBJECT') then
+            raise exception 'decision failed'; end if;
+          page:=whatnext_private.admin_privacy_export_page(u,first_request,null,null,true);
+          if page->0->>'excerpt'<>'SUBJECT' or page::text like '%OTHER%' then raise exception 'unsafe disclosure'; end if;
+          page:=whatnext_private.admin_privacy_export_page(u,second_request,null,null,true);
+          if page->0->>'status'<>'pending_review' or page->0->>'excerpt' is not null then raise exception 'decision reused'; end if;
+          update whatnext_private.investigation_cases set observation='CHANGED' where id=c;
+          page:=whatnext_private.admin_privacy_export_page(u,first_request,null,null,true);
+          if page->0->>'status'<>'pending_review' or page->0->>'excerpt' is not null then raise exception 'stale disclosure'; end if;
+          if whatnext_private.admin_privacy_export_decide(reviewer,u,first_request,'case',c,'Synthetic decision',current_date+1,fingerprint,'SUBJECT') then
+            raise exception 'stale decision accepted'; end if;
+        end $$;
+        """)
+        denied=self.sql("set role authenticated; select whatnext_private.admin_start_privacy_export(gen_random_uuid(),gen_random_uuid())",check=False)
+        self.assertNotEqual(denied.returncode,0)
+        denied=self.sql('set role service_role; select * from whatnext_private.privacy_export_decisions',check=False)
+        self.assertNotEqual(denied.returncode,0)
+
     def test_00_closed_defaults(self):
         value = self.sql('select registration_enabled,discovery_enabled,financial_exposure_accepted from whatnext_private.beta_settings').stdout.strip()
         self.assertEqual(value, 'f|f|f')

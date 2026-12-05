@@ -41,6 +41,22 @@ class Ledger:
     def admin_erase_account_batch(self, actor, user):
         return self._call('select whatnext_private.admin_erase_account_batch(%s,%s)', (actor,user))[0]
 
+    def admin_start_privacy_export(self, actor, user):
+        return self._call('select whatnext_private.admin_start_privacy_export(%s,%s)', (actor,user))[0]
+
+    def admin_privacy_export_page(self, values):
+        return self._call('select whatnext_private.admin_privacy_export_page(%s,%s,%s,%s,%s)',
+                          (values['user_id'],values['request_id'],values['after_time'],values['after_user'],values['disclose']))[0]
+
+    def admin_privacy_export_text(self, values):
+        return self._call('select whatnext_private.admin_privacy_export_text(%s,%s,%s,%s)',
+                          (values['user_id'],values['request_id'],values['kind'],values['id']))[0]
+
+    def admin_privacy_export_decide(self, actor, values):
+        return self._call('select whatnext_private.admin_privacy_export_decide(%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                          (actor,values['user_id'],values['request_id'],values['kind'],values['id'],values['rationale'],
+                           values['review_date'],values['fingerprint'],values['excerpt']))[0]
+
     def admin_privacy_review_page(self, values):
         return self._call('select whatnext_private.admin_privacy_review_page(%s,%s,%s)',
                           (values['user_id'],values['after_time'],values['after_user']))[0]
