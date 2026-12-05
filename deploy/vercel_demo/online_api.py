@@ -262,7 +262,7 @@ class handler(BaseHTTPRequestHandler):
                     if not isinstance(values['review_date'],str) or date.fromisoformat(values['review_date']).isoformat()!=values['review_date']: raise ValueError()
                 elif route in ('admin_account_export','admin_privacy_review','admin_retention_holds'):
                     keys={'user_id','after_time','after_user'} | ({'kind'} if route=='admin_account_export' else set())
-                    if not isinstance(values,dict) or set(values)!=keys or (route=='admin_account_export' and values['kind'] not in ('account','discoveries','feedback','recommendations','attempts','signals','administration','privacy_review')): raise ValueError()
+                    if not isinstance(values,dict) or set(values)!=keys or (route=='admin_account_export' and values['kind'] not in ('account','discoveries','feedback','recommendations','attempts','signals','administration')): raise ValueError()
                     values['user_id']=str(uuid.UUID(values['user_id']))
                     if (values['after_time'] is None)!=(values['after_user'] is None) or (route=='admin_account_export' and values['kind']=='account' and values['after_time'] is not None): raise ValueError()
                     if values['after_time'] is not None:

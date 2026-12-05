@@ -127,9 +127,6 @@ class Ledger:
                           (actor,values['id'],values['version'],values['case_ids']))[0]
 
     def admin_account_export(self, values):
-        if values['kind']=='privacy_review':
-            return self._call('select whatnext_private.admin_privacy_review_export(%s,%s,%s)',
-                              (values['user_id'],values['after_time'],values['after_user']))[0]
         if values['kind']=='administration':
             return self._call('select whatnext_private.admin_account_audit_export(%s,%s,%s)',
                               (values['user_id'],values['after_time'],values['after_user']))[0]

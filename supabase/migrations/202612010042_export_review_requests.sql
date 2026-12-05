@@ -1,5 +1,6 @@
 -- Export decisions are separate from erasure decisions and from other exports.
 -- Captured identifiers are not permission to disclose shared text.
+revoke execute on function whatnext_private.admin_privacy_review_export(uuid,timestamptz,uuid) from service_role;
 create table whatnext_private.privacy_export_requests (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   user_id uuid not null references whatnext_private.beta_users(user_id),
@@ -88,10 +89,43 @@ end $$;
 
 create function whatnext_private.admin_privacy_export_page(p_user uuid,p_request uuid,p_time timestamptz,p_id uuid,p_disclose boolean) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare result jsonb;
+declare result jsonb; candidate_page jsonb; candidate jsonb; related_id text; cursor_time timestamptz; cursor_id uuid;
 begin
   if p_user is null or p_request is null or p_disclose is null or (p_time is null)<>(p_id is null)
     or not exists(select 1 from whatnext_private.privacy_export_requests where id=p_request and user_id=p_user) then return null; end if;
+  if p_disclose then
+    -- Check the entire request, not merely the requested page. A changed or
+    -- undecided item blocks disclosure until a reviewer records a decision.
+    perform 1 from whatnext_private.beta_users where user_id=p_user and erasure_requested_at is null for share;
+    if not found or exists(select 1 from whatnext_private.discoveries where user_id=p_user
+      and state in ('reserved','running','awaiting_clarification')) then return null; end if;
+    lock table whatnext_private.investigation_cases,whatnext_private.case_feedback_refs,whatnext_private.case_source_refs,
+      whatnext_private.case_quotation_refs,whatnext_private.case_execution_signal_refs,
+      whatnext_private.evolution_records,whatnext_private.evolution_related_cases in share mode;
+    perform 1 from whatnext_private.privacy_export_requests where id=p_request for update;
+    -- New subject links created since capture require a new inventory. Never
+    -- silently present the earlier inventory as covering the current records.
+    loop
+      candidate_page:=whatnext_private.admin_privacy_case_candidates(p_user,cursor_time,cursor_id);
+      exit when pg_catalog.jsonb_array_length(candidate_page)=0;
+      for candidate in select value from pg_catalog.jsonb_array_elements(candidate_page) loop
+        if not exists(select 1 from whatnext_private.privacy_export_items
+          where request_id=p_request and item_kind='case' and item_id=(candidate->>'id')::uuid) then return null; end if;
+        for related_id in select value from pg_catalog.jsonb_array_elements_text(candidate->'evolution_ids') loop
+          if not exists(select 1 from whatnext_private.privacy_export_items
+            where request_id=p_request and item_kind='evolution' and item_id=related_id::uuid) then return null; end if;
+        end loop;
+        cursor_time:=(candidate->>'created_at')::timestamptz; cursor_id:=(candidate->>'id')::uuid;
+      end loop;
+      exit when pg_catalog.jsonb_array_length(candidate_page)<101;
+    end loop;
+    if exists(select 1 from whatnext_private.privacy_export_items i
+      left join whatnext_private.privacy_export_decisions d using(request_id,item_kind,item_id)
+      where i.request_id=p_request and (d.request_id is null or d.review_date<current_date
+        or d.source_fingerprint is distinct from whatnext_private.privacy_review_fingerprint(i.item_kind,i.item_id))) then
+      return null;
+    end if;
+  end if;
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',i.page_id,'item_id',i.item_id,
     'created_at',i.created_at,'kind',i.item_kind,
     'status',case when d.request_id is null or d.review_date<current_date

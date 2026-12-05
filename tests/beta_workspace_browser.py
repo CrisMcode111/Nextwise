@@ -25,6 +25,8 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
     class Handler(SimpleHTTPRequestHandler):
         billing_request=None
         privacy_request=None
+        export_decision=None
+        export_disclosures=0
         discovery_languages=[]
         user=USER
         repository_failure=False
@@ -60,6 +62,15 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             elif self.path=='/api/admin/privacy-review': value={'items':[{'id':USER,'item_id':USER,'kind':'case','status':'pending','fingerprint':'a'*64}],'next':None}
             elif self.path=='/api/admin/privacy-text': value={'fields':{'observation':'PRIVATE_FRAGMENT and other evidence','hypothesis':None,'resolution':None},'fingerprint':'a'*64}
             elif self.path=='/api/admin/privacy-apply-text': Handler.privacy_request=json.loads(body);value={'updated':True}
+            elif self.path=='/api/admin/export-start': Handler.export_decision=None;value={'request_id':USER}
+            elif self.path=='/api/admin/export-review':
+                request=json.loads(body)
+                if request['disclose'] and not Handler.export_decision: code=404;value={'message':'Review incomplete.'}
+                else:
+                    if request['disclose']: Handler.export_disclosures+=1
+                    value={'items':[{'id':USER,'item_id':USER,'kind':'case','status':'reviewed_disclosure' if Handler.export_decision else 'pending_review','fingerprint':'a'*64,'excerpt':'SUBJECT' if request['disclose'] else None}],'next':None}
+            elif self.path=='/api/admin/export-text': value={'fields':{'observation':'SUBJECT and OTHER'},'fingerprint':'a'*64}
+            elif self.path=='/api/admin/export-decide': Handler.export_decision=json.loads(body);value={'recorded':True}
             elif self.path=='/api/admin/prepare-auth-deletion': value={'status':'quota_period_active'}
             elif self.path=='/api/admin/billing-get': value={'observation':None,'history':[],'quota_month_discoveries':1,'quota_month_authorized_model_calls':2,'quota_month_authorized_searches':1,'quota_month_uncertain':1,'quota_month_model_usage':{'responses_recorded':1,'input_tokens_reported':120,'output_tokens_reported':40,'cached_input_tokens_reported':None,'missing_input_reports':0,'missing_output_reports':0,'missing_cached_reports':1}}
             elif self.path=='/api/admin/billing-record': Handler.billing_request=json.loads(body);value={'recorded':True}
@@ -152,6 +163,49 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
             else: raise AssertionError('review action not sent')
             assert Handler.privacy_request['fragment']=='PRIVATE_FRAGMENT' and Handler.privacy_request['user_id']==USER
             Handler.privacy_request=None
+
+        def verify_export_request(language):
+            fr=language=='fr'
+            label=lambda en,translated: translated if fr else en
+            user=label('User ID','Identifiant utilisateur')
+            start=label('Start export request','Créer la demande d’export')
+            inspect=label('Inspect export material','Examiner les éléments à exporter')
+            decide=label('Record export decision','Enregistrer la décision d’export')
+            generate=label('Generate complete JSON export','Générer l’export JSON complet')
+            reason=label('Decision reason','Motif de la décision')
+            date=label('Review date','Date de réexamen')
+            excerpt=label('Approved excerpt (optional)','Extrait approuvé (facultatif)')
+            js=lambda value:json.dumps(value,ensure_ascii=False)
+            browser.evaluate("[...document.querySelectorAll('#admin-overview label')].find(x=>x.firstChild?.textContent===%s).querySelector('input').value=%s;[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%(js(user),js(USER),js(start)))
+            for _ in range(50):
+                if browser.evaluate("[...document.querySelectorAll('#admin-overview button')].some(x=>x.textContent===%s)"%js(inspect)):break
+                time.sleep(.1)
+            else: raise AssertionError('export review did not load')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%js(inspect))
+            for _ in range(50):
+                if browser.evaluate("[...document.querySelectorAll('#admin-overview pre')].some(x=>x.textContent==='SUBJECT and OTHER')"):break
+                time.sleep(.1)
+            else: raise AssertionError('export inspection failed')
+            browser.evaluate("[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%js(generate))
+            for _ in range(50):
+                if browser.evaluate("document.querySelector('#admin-status').textContent.includes(%s)"%js(label('Export is incomplete','L’export est incomplet'))):break
+                time.sleep(.1)
+            else: raise AssertionError('pending export was not blocked')
+            browser.evaluate("{const section=[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).parentElement;const get=s=>[...section.querySelectorAll('label')].find(x=>x.firstChild?.textContent===s);get(%s).querySelector('textarea').value='Synthetic review';get(%s).querySelector('input').value='2099-12-31';get(%s).querySelector('textarea').value='SUBJECT';section.querySelector('button:last-child').click()}"%(js(decide),js(reason),js(date),js(excerpt)))
+            for _ in range(50):
+                if Handler.export_decision:break
+                time.sleep(.1)
+            else: raise AssertionError('export decision not sent')
+            assert Handler.export_decision['request_id']==USER and Handler.export_decision['excerpt']=='SUBJECT'
+            browser.evaluate("window.testExportBlob=null; if(!window.originalCreateObjectURL){window.originalCreateObjectURL=URL.createObjectURL.bind(URL); URL.createObjectURL=blob=>{blob.text().then(text=>window.testExportBlob=text);return window.originalCreateObjectURL(blob)}};[...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent===%s).click()"%js(generate))
+            for _ in range(50):
+                if Handler.export_disclosures and browser.evaluate('window.testExportBlob!==null'):break
+                time.sleep(.1)
+            else: raise AssertionError('reviewed export was not generated')
+            saved=json.loads(browser.evaluate('window.testExportBlob'))
+            assert saved['request_id']==USER and saved['records']['privacy_review'][0]['excerpt']=='SUBJECT'
+            assert 'OTHER' not in json.dumps(saved)
+            Handler.export_disclosures=0
 
         def verify_admin_statuses(language):
             scenarios=[
@@ -345,7 +399,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         for _ in range(100):
             if browser.evaluate("document.querySelector('#admin-status')?.textContent === 'Aperçu actualisé.'"):break
             time.sleep(.1)
-        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'")
+        assert browser.evaluate("document.querySelector('#admin-title').textContent === 'Administration de la bêta'"), browser.evaluate("({title:document.querySelector('#admin-title').textContent,status:document.querySelector('#admin-status').textContent,lang:window.NEXTWISE_LANGUAGE,privacy:typeof window.NextwisePrivacy,ready:document.readyState,scripts:[...document.scripts].map(x=>x.src)})")
         assert browser.evaluate("['Contrôles et capacité','Accès et utilisation','Données de coût enregistrées','Relevés de facturation des fournisseurs','Avis facultatifs','Examen des dossiers','Dossiers d’évolution','Export des données du compte','Suppression des données applicatives du compte','Conservation des avis','Historique administratif'].every(s=>[...document.querySelectorAll('#admin-overview h2')].some(h=>h.textContent===s))")
         assert browser.evaluate("document.querySelector('#admin-overview').textContent.includes('0 réponses / 1 admissibles ; 1 manquantes')")
         browser.evaluate("document.querySelector('#admin-overview input[type=month]').value='2026-01'; [...document.querySelectorAll('#admin-overview button')].find(x=>x.textContent==='Charger le relevé').click()")
@@ -426,6 +480,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         verify_admin_errors('fr')
         verify_admin_statuses('fr')
         verify_privacy_text('fr')
+        verify_export_request('fr')
         browser.evaluate("document.querySelector('#language-select').value='en'; document.querySelector('#language-select').dispatchEvent(new Event('change'))")
         for _ in range(100):
             try:
@@ -449,6 +504,7 @@ with tempfile.TemporaryDirectory(prefix='whatnext-browser-',ignore_cleanup_error
         verify_admin_errors('en')
         verify_admin_statuses('en')
         verify_privacy_text('en')
+        verify_export_request('en')
         browser.call('Page.navigate',{'url':'http://127.0.0.1:%s/'%server.server_port})
         for _ in range(100):
             if browser.evaluate("document.querySelector('#discover')?.onclick && document.documentElement.lang==='en'"):break

@@ -95,6 +95,19 @@
       `Un utilisateur a transmis le signal structuré « ${label} ». Un examen est nécessaire ; ce n’est pas un défaut confirmé.`;
   }
   Object.assign(french,window.NextwisePrivacy.translations);
+  Object.assign(french,{'Independent export request':'Demande indépendante d’export',
+    'Start export request':'Créer la demande d’export','Export request ID':'Identifiant de la demande d’export',
+    'Load export review':'Charger l’examen de l’export','Inspect export material':'Examiner les éléments à exporter',
+    'Decision reason':'Motif de la décision','Record export decision':'Enregistrer la décision d’export',
+    'Generate complete JSON export':'Générer l’export JSON complet',
+    'Export request could not be started. Confirm the account exists and no execution or erasure is active.':'Impossible de créer la demande. Vérifiez le compte et l’absence d’exécution ou de suppression en cours.',
+    'Export review could not be loaded or saved.':'Impossible de charger ou d’enregistrer l’examen de l’export.',
+    'Export is incomplete or changed. Review all items and try again.':'L’export est incomplet ou a changé. Examinez tous les éléments et réessayez.',
+    'Export request created.':'Demande d’export créée.','Export review pending':'Examen de l’export en attente',
+    'Justified omission':'Omission justifiée','Reviewed disclosure':'Communication examinée',
+    'Review every item and approve only material belonging to this subject. A blank excerpt records a justified omission.':'Examinez chaque élément et approuvez uniquement les données de cette personne. Un extrait vide enregistre une omission justifiée.',
+    'The export covers application records available now and the shared-material inventory captured when this request began. Browser, authentication provider and external records are separate.':'L’export couvre les données applicatives disponibles et les éléments partagés recensés au début de la demande. Les données du navigateur, du fournisseur d’authentification et des services externes sont distinctes.'});
+  french['If new shared material appears, start a new export request.']='Si de nouveaux éléments partagés apparaissent, créez une nouvelle demande d’export.';
   // Audit action codes are stable identifiers; show readable labels without altering stored records.
   const auditActions={
     discovery_shutdown:['Discovery stopped','Recherche arrêtée'], limits_updated:['Limits updated','Limites modifiées'],
@@ -314,7 +327,7 @@
       add('h2','Account data export',overview);
       add('p','Export includes account, discovery, feedback, recommendation, attempt, investigation signal and account administration metadata; browser-local projects and authentication provider data are separate.',overview);
       const exportUser=document.createElement('input');exportUser.maxLength=36;add('label','User ID',overview).append(exportUser);
-      const exportKind=document.createElement('select');for(const [kind,label] of [['account','Account'],['discoveries','Discoveries'],['feedback','Feedback'],['recommendations','Recommendation metadata'],['attempts','Attempt metadata'],['signals','Investigation signals'],['administration','Account administration'],['privacy_review','Reviewed privacy material']]){const option=add('option',label,exportKind);option.value=kind;}overview.append(exportKind);
+      const exportKind=document.createElement('select');for(const [kind,label] of [['account','Account'],['discoveries','Discoveries'],['feedback','Feedback'],['recommendations','Recommendation metadata'],['attempts','Attempt metadata'],['signals','Investigation signals'],['administration','Account administration']]){const option=add('option',label,exportKind);option.value=kind;}overview.append(exportKind);
       const exportArea=add('div','',overview),exportButton=add('button','Load JSON page',overview);exportButton.type='button';exportButton.className='button quiet';let exportCursor=null,exportIdentity=null;
       exportButton.onclick=async()=>{exportButton.disabled=true;exportArea.replaceChildren();try{
         const identity=exportUser.value+'|'+exportKind.value;if(identity!==exportIdentity){exportCursor=null;exportIdentity=identity;}
@@ -326,6 +339,45 @@
           const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='whatnext-account-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
         if(result.next){const next=add('button','Next page',exportArea);next.type='button';next.onclick=()=>{exportCursor=result.next;return exportButton.onclick();};}
       }catch(_){status.textContent=tr('Export could not be loaded.');}finally{exportButton.disabled=false;}};
+      add('h3','Independent export request',overview);
+      add('p','The export covers application records available now and the shared-material inventory captured when this request began. Browser, authentication provider and external records are separate.',overview);
+      add('p','Review every item and approve only material belonging to this subject. A blank excerpt records a justified omission.',overview);
+      add('p','If new shared material appears, start a new export request.',overview);
+      const requestInput=document.createElement('input');requestInput.maxLength=36;add('label','Export request ID',overview).append(requestInput);
+      const startExport=add('button','Start export request',overview);startExport.type='button';
+      const exportReviewArea=add('div','',overview),loadExportReview=add('button','Load export review',overview);loadExportReview.type='button';
+      const exportPost=async(path,body)=>{const response=await fetch('/api/admin/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!response.ok)throw Error();return response.json();};
+      startExport.onclick=async()=>{startExport.disabled=true;try{const result=await exportPost('export-start',{user_id:exportUser.value});requestInput.value=result.request_id;status.textContent=tr('Export request created.');await loadExportReview.onclick();}catch(_){status.textContent=tr('Export request could not be started. Confirm the account exists and no execution or erasure is active.');}finally{startExport.disabled=false;}};
+      let exportReviewCursor=null,exportReviewIdentity=null;
+      loadExportReview.onclick=async()=>{loadExportReview.disabled=true;exportReviewArea.replaceChildren();try{
+        const identity=exportUser.value+'|'+requestInput.value;if(identity!==exportReviewIdentity){exportReviewCursor=null;exportReviewIdentity=identity;}
+        const base={user_id:exportUser.value,request_id:requestInput.value};
+        const result=await exportPost('export-review',{...base,after_time:exportReviewCursor?.after_time||null,after_user:exportReviewCursor?.after_user||null,disclose:false});
+        for(const entry of result.items){const section=add('section','',exportReviewArea),statuses={pending_review:'Export review pending',justified_omission:'Justified omission',reviewed_disclosure:'Reviewed disclosure'};
+          add('p',tr(entry.kind==='case'?'Investigation case':'Evolution record')+' '+entry.item_id+' — '+tr(statuses[entry.status]||'Export review pending'),section);
+          const inspect=add('button','Inspect export material',section);inspect.type='button';const textArea=add('div','',section);
+          inspect.onclick=async()=>{inspect.disabled=true;textArea.replaceChildren();try{if(exportUser.value+'|'+requestInput.value!==identity)throw Error();const result=await exportPost('export-text',{...base,kind:entry.kind,id:entry.item_id});
+            const labels={observation:'Observation',hypothesis:'Hypothesis',resolution:'Resolution',generalized_finding:'Generalized finding',affected_component:'Affected component',baseline_version:'Baseline version',candidate_version:'Candidate version',evaluation_criteria:'Evaluation criteria',experiment_outcome:'Experiment outcome',rollback_reference:'Rollback reference'};
+            for(const [field,value] of Object.entries(result.fields)){if(value!==null){const block=add('p',labels[field]||field,textArea),raw=document.createElement('pre');raw.textContent=value;block.append(raw);}}
+          }catch(_){status.textContent=tr('Export review could not be loaded or saved.');}finally{inspect.disabled=false;}};
+          const reason=document.createElement('textarea');reason.maxLength=2000;add('label','Decision reason',section).append(reason);
+          const reviewDate=document.createElement('input');reviewDate.type='date';add('label','Review date',section).append(reviewDate);
+          const excerpt=document.createElement('textarea');excerpt.maxLength=4000;add('label','Approved excerpt (optional)',section).append(excerpt);
+          const decide=add('button','Record export decision',section);decide.type='button';decide.onclick=async()=>{decide.disabled=true;try{if(exportUser.value+'|'+requestInput.value!==identity)throw Error();
+            await exportPost('export-decide',{...base,kind:entry.kind,id:entry.item_id,rationale:reason.value,review_date:reviewDate.value,fingerprint:entry.fingerprint,excerpt:excerpt.value||null});await loadExportReview.onclick();
+          }catch(_){status.textContent=tr('Export review could not be loaded or saved.');}finally{decide.disabled=false;}};
+        }
+        if(result.next){const next=add('button','Next page',exportReviewArea);next.type='button';next.onclick=()=>{exportReviewCursor=result.next;return loadExportReview.onclick();};}
+      }catch(_){status.textContent=tr('Export review could not be loaded or saved.');}finally{loadExportReview.disabled=false;}};
+      const generate=add('button','Generate complete JSON export',overview);generate.type='button';generate.onclick=async()=>{generate.disabled=true;try{
+        const user=exportUser.value,request=requestInput.value,base={user_id:user,request_id:request};const data={user_id:user,request_id:request,records:{}};
+        for(const kind of ['account','discoveries','feedback','recommendations','attempts','signals','administration']){let cursor=null;const records=[];do{
+          const page=await exportPost('account-export',{user_id:user,kind,after_time:cursor?.after_time||null,after_user:cursor?.after_user||null});records.push(...page.records);cursor=page.next;
+        }while(cursor);data.records[kind]=records;}
+        let cursor=null;const reviewed=[];do{const page=await exportPost('export-review',{...base,after_time:cursor?.after_time||null,after_user:cursor?.after_user||null,disclose:true});reviewed.push(...page.items);cursor=page.next;}while(cursor);
+        if(user!==exportUser.value||request!==requestInput.value)throw Error();data.records.privacy_review=reviewed;
+        const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='whatnext-account-export.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }catch(_){status.textContent=tr('Export is incomplete or changed. Review all items and try again.');}finally{generate.disabled=false;}};
       add('h2','Account application data erasure',overview);
       add('p','After verifying the request, revoke access and remove application feedback and recommendation metadata in batches. Usage and audit records remain for quota and accounting. Authentication-provider data, browser-local data and investigation text require separate review.',overview);
       const eraseUser=document.createElement('input');eraseUser.maxLength=36;add('label','User ID',overview).append(eraseUser);

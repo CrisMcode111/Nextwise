@@ -442,6 +442,37 @@ class PackagedHTTPTests(unittest.TestCase):
                 conn.execute("insert into whatnext_private.feedback_events(discovery_id,user_id,event_type,evaluation,engine_version,idempotency_key) select %s,%s,'usefulness','3','test',gen_random_uuid() from generate_series(1,101)",(target_discovery,target))
                 conn.execute("update whatnext_private.discoveries set state='reserved' where id=%s",(target_discovery,))
                 conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
+            self.assertEqual(post('admin_export_start',{'user_id':target},'fixture-other')[0],403)
+            self.assertEqual(post('admin_export_start',{'user_id':target})[0],409)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.discoveries set state='completed' where id=%s",(target_discovery,))
+            code,created=post('admin_export_start',{'user_id':target});self.assertEqual(code,200)
+            request_id=created['request_id']
+            code,second=post('admin_export_start',{'user_id':target});self.assertEqual(code,200)
+            review_export={'user_id':target,'request_id':request_id,'after_time':None,'after_user':None,'disclose':False}
+            self.assertEqual(post('admin_export_review',review_export,'fixture-other')[0],403)
+            self.assertEqual(post('admin_export_review',{**review_export,'user_id':self.other})[0],404)
+            self.assertEqual(post('admin_export_review',{**review_export,'disclose':True})[0],404)
+            code,export_page=post('admin_export_review',review_export);self.assertEqual(code,200)
+            self.assertGreater(len(export_page['items']),0)
+            case_entry=next(item for item in export_page['items'] if item['kind']=='case')
+            for entry in export_page['items']:
+                inspect_export={'user_id':target,'request_id':request_id,'kind':entry['kind'],'id':entry['item_id']}
+                self.assertEqual(post('admin_export_text',inspect_export,'fixture-other')[0],403)
+                self.assertEqual(post('admin_export_text',inspect_export)[0],200)
+                decision={**inspect_export,'rationale':'Synthetic export review','review_date':'2099-12-31','fingerprint':entry['fingerprint'],'excerpt':'SUBJECT_ONLY' if entry==case_entry else None}
+                self.assertEqual(post('admin_export_decide',decision,'fixture-other')[0],403)
+                self.assertEqual(post('admin_export_decide',decision)[0],200)
+            code,disclosed=post('admin_export_review',{**review_export,'disclose':True});self.assertEqual(code,200)
+            self.assertEqual(next(item['excerpt'] for item in disclosed['items'] if item['item_id']==case_entry['item_id']),'SUBJECT_ONLY')
+            self.assertTrue(all(item['status']=='justified_omission' and item['excerpt'] is None for item in disclosed['items'] if item['item_id']!=case_entry['item_id']))
+            self.assertEqual(post('admin_export_review',{**review_export,'request_id':second['request_id'],'disclose':True})[0],404)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("update whatnext_private.investigation_cases set observation=observation||' CHANGED' where id=%s",(case_entry['item_id'],))
+                conn.execute("update whatnext_private.discoveries set state='reserved' where id=%s",(target_discovery,))
+            self.assertEqual(post('admin_export_review',{**review_export,'disclose':True})[0],404)
+            with psycopg.connect(DSN,sslmode='verify-full') as conn:
+                conn.execute("delete from whatnext_private.http_rate_windows where route='admission'")
             erase={'user_id':target}
             self.assertEqual(post('admin_erase_account',erase,'fixture-other')[0],403)
             self.assertEqual(post('admin_erase_account',erase,origin='https://attacker.example')[0],403)
@@ -496,12 +527,7 @@ class PackagedHTTPTests(unittest.TestCase):
                 self.assertEqual(post('admin_privacy_decide',decision,'fixture-other')[0],403)
                 self.assertEqual(post('admin_privacy_decide',decision),(200,{'recorded':True}))
             request_review_export={'user_id':target,'kind':'privacy_review','after_time':None,'after_user':None}
-            code,review_export=post('admin_account_export',request_review_export);self.assertEqual(code,200)
-            self.assertTrue(all(item['excerpt'] is None for item in review_export['records']))
-            self.assertEqual(next(item['status'] for item in review_export['records'] if item['item_id']==quote_case['id']),'reviewed_redaction')
-            self.assertEqual(next(item['status'] for item in review_export['records'] if item['item_id']==metadata_case['id']),'reviewed_erasure')
-            self.assertTrue(all(item['status']=='justified_omission' for item in review_export['records'] if item['item_id'] not in (quote_case['id'],metadata_case['id'])))
-            self.assertEqual(post('admin_account_export',{**request_review_export,'user_id':self.other})[1]['records'],[])
+            self.assertEqual(post('admin_account_export',request_review_export)[0],401)
             hold={'discovery_id':target_discovery,'category':'accounting','active':True,'rationale':'Synthetic hold','review_date':'2099-12-31'}
             self.assertEqual(post('admin_retention_hold',hold,'fixture-other')[0],403)
             self.assertEqual(post('admin_retention_hold',hold),(200,{'updated':True}))

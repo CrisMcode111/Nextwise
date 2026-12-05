@@ -53,9 +53,10 @@ class BetaPostgresTests(unittest.TestCase):
 
     def test_independent_privacy_export_requests(self):
         self.sql("""
+        begin;
         do $$
         declare u uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); other_user uuid:=gen_random_uuid();
-          d uuid; c uuid:=gen_random_uuid(); first_request uuid; second_request uuid; page jsonb; fingerprint text;
+          d uuid; c uuid:=gen_random_uuid(); new_case uuid:=gen_random_uuid(); first_request uuid; second_request uuid; page jsonb; fingerprint text;
         begin
           insert into auth.users(id) values(u),(reviewer),(other_user);
           insert into whatnext_private.beta_users(user_id,auth_user_id,status) values(u,u,'admitted'),(other_user,other_user,'admitted');
@@ -77,14 +78,27 @@ class BetaPostgresTests(unittest.TestCase):
             raise exception 'decision failed'; end if;
           page:=whatnext_private.admin_privacy_export_page(u,first_request,null,null,true);
           if page->0->>'excerpt'<>'SUBJECT' or page::text like '%OTHER%' then raise exception 'unsafe disclosure'; end if;
+          update whatnext_private.discoveries set state='reserved' where id=d;
+          if whatnext_private.admin_privacy_export_page(u,first_request,null,null,true) is not null then raise exception 'active execution disclosed'; end if;
+          update whatnext_private.discoveries set state='completed' where id=d;
+          update whatnext_private.beta_users set erasure_requested_at=clock_timestamp() where user_id=u;
+          if whatnext_private.admin_privacy_export_page(u,first_request,null,null,true) is not null then raise exception 'detached export disclosed'; end if;
+          update whatnext_private.beta_users set erasure_requested_at=null where user_id=u;
+          insert into whatnext_private.investigation_cases(id,investigator,trigger_code,engine_version,observation)
+            values(new_case,'evidence','synthetic-new','export-fixture','NEW SUBJECT MATERIAL');
+          insert into whatnext_private.case_quotation_refs values(new_case,d,1);
+          if whatnext_private.admin_privacy_export_page(u,first_request,null,null,true) is not null then
+            raise exception 'new subject material omitted'; end if;
+          delete from whatnext_private.case_quotation_refs where case_id=new_case and discovery_id=d;
           page:=whatnext_private.admin_privacy_export_page(u,second_request,null,null,true);
-          if page->0->>'status'<>'pending_review' or page->0->>'excerpt' is not null then raise exception 'decision reused'; end if;
+          if page is not null then raise exception 'decision reused'; end if;
           update whatnext_private.investigation_cases set observation='CHANGED' where id=c;
           page:=whatnext_private.admin_privacy_export_page(u,first_request,null,null,true);
-          if page->0->>'status'<>'pending_review' or page->0->>'excerpt' is not null then raise exception 'stale disclosure'; end if;
+          if page is not null then raise exception 'stale disclosure'; end if;
           if whatnext_private.admin_privacy_export_decide(reviewer,u,first_request,'case',c,'Synthetic decision',current_date+1,fingerprint,'SUBJECT') then
             raise exception 'stale decision accepted'; end if;
         end $$;
+        rollback;
         """)
         denied=self.sql("set role authenticated; select whatnext_private.admin_start_privacy_export(gen_random_uuid(),gen_random_uuid())",check=False)
         self.assertNotEqual(denied.returncode,0)
